@@ -110,11 +110,11 @@ export function useLiveLevel(mirror: DeviceMirror | null, st: LevelerState | nul
 
 /**
  * What the DJ should do with the gain of the mixer, judged like the automatic gain judges it: too
- * loud when the last seconds and the average both are; too quiet only when even the loud parts of
- * the record are (an intro or a quiet passage gives no advice, just "quiet"), never during a
- * breakdown, and never "up" while the output limiters work. Only when the automatic gain cannot do
- * it itself (off, paused, at its limit). The number is the smallest gap: following it never goes
- * past the zone.
+ * loud when the last seconds and the loud moments of the last 20 s both are; too quiet only when the
+ * average and even the loud parts of the record over the last minute are (an intro or a quiet passage
+ * gives no advice, just "quiet"), never during a breakdown, and never "up" while the output limiters
+ * work. Only when the automatic gain cannot do it itself (off, paused, at its limit). The number is
+ * the smallest gap: following it never goes past the zone.
  */
 export type Advice = { kind: 'none' | 'ok' | 'quiet' | 'auto' | 'break' | 'limit' } | { kind: 'up' | 'down'; db: number };
 export function adviceOf(st: LevelerState | null): Advice {
@@ -124,13 +124,14 @@ export function adviceOf(st: LevelerState | null): Advice {
   // it is moving the gain right now (it judges on its own windows, a little longer than these)
   if (st.status === 'raising' || st.status === 'lowering') return { kind: 'auto' };
   const { target, tolerance: tol, enabled } = st.settings;
-  const now = st.level - target, avg = st.average - target, loud = (st.loud ?? st.average) - target;
-  const high = now > tol && avg > tol;
+  const now = st.level - target, avg = st.average - target;
+  const recent = (st.recent ?? st.level) - target, loud = (st.loud ?? st.average) - target;
+  const high = now > tol && recent > tol;
   const low = now < -tol && avg < -tol && loud < -tol;
   if (!high && !low) return { kind: now < -tol ? 'quiet' : 'ok' };
   if (low && st.limiting) return { kind: 'limit' };
   if (enabled && st.status !== 'limit' && st.status !== 'budget' && st.status !== 'paused') return { kind: 'auto' };
-  const gap = high ? Math.min(now, avg) : Math.min(-now, -avg, -loud);
+  const gap = high ? Math.min(now, recent) : Math.min(-now, -avg, -loud);
   return { kind: high ? 'down' : 'up', db: Math.max(1, Math.round(gap)) };
 }
 

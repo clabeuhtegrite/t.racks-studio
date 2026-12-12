@@ -52,7 +52,7 @@ const fromRaw = ([lo]: readonly [number, number], r: number): number => lo + r /
 const secs = (ms: number): string => fmtNumber(ms / 1000, ms % 1000 ? 1 : 0);
 const speedText = (v: LevelerSpeed): string => {
   const sp = LEVELER_SPEEDS[v];
-  return t('Écoute {0} s avant d’agir, puis un pas toutes les {1} s pour monter, toutes les {2} s pour baisser.', secs(sp.loud), secs(sp.up), secs(sp.down));
+  return t('Baisse d’après les {0} dernières secondes, monte d’après les {1} dernières ; un pas toutes les {2} s pour baisser, toutes les {3} s pour monter.', secs(sp.recent), secs(sp.loud), secs(sp.down), secs(sp.up));
 };
 
 // ------------------------------------------------------------------------------------- texts
@@ -230,7 +230,7 @@ function AutoCard(p: {
       <div className="lv-target">
         <ParamRow
           label={t('Niveau cible')} param={TARGET} value={toRaw(LIM.target, settings.target)} disabled={!admin}
-          onChange={(r) => change({ target: fromRaw(LIM.target, r) })} hint={t('Niveau moyen visé après le gain d’entrée')}
+          onChange={(r) => change({ target: fromRaw(LIM.target, r) })} hint={t('Niveau visé pour les passages forts, après le gain d’entrée')}
         />
         <div className="row end">
           <Button
