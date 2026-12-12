@@ -3,12 +3,22 @@
 // Records are cut at very different levels. The level of the mix reaching the DSP inputs is taken
 // from the meters (4 readings a second); when the level of the record stays outside a tolerance
 // zone around a target, the input gain is moved by small steps, like a sound engineer's hand on the
-// fader: slowly up, faster down. A record only goes up when even its loud parts (its loudest 3 s
-// blocks over the last tens of seconds: the drops, the choruses) are too quiet, so intros,
-// transitions and quiet passages are left alone. After a sudden drop (a breakdown) nothing goes up
-// until the music comes back, or for a couple of minutes when it does not (a quieter record). Nothing goes up while an input clips or an output
-// limiter acts, and what the automatic gain added is taken back when that lasts. The DJ can pause it
-// for a few minutes (scratching, a microphone, a live act).
+// fader: faster down, slowly up. Both ways judge the loud parts of the music, the loudest half of
+// its 3 s blocks, so that intros, breakdowns and quiet passages do not count: a record goes down
+// when its loud moments of the last 20 s are too loud, and up only when those of the last minute are
+// too quiet (at the normal speed). When the level falls well under the loud parts (a breakdown)
+// nothing goes up until the music comes back, or for a couple of minutes when it does not (a quieter
+// record). After a few seconds of silence (needle up, another DJ) the music is measured afresh.
+// Nothing goes up while an input clips or an output limiter acts, and what the automatic gain added
+// is taken back when that lasts. The DJ can pause it for a few minutes (scratching, a microphone, a
+// live act).
+//
+// These choices come from replaying 78 real sets (69 hours, mostly vinyl) through this code, as 62
+// simulated nights with DJ changes, see docs/gain-auto-sets-reels.md. Against the first version,
+// which lowered on the average of the last 10 s and raised on the loudest 40 % of the last 40 s, the
+// music comes out as even (within a tenth of a dB on average) with 40 % fewer steps and less than
+// half the back-and-forths (raised in a quiet passage, then cut when the music came back), and a new
+// DJ is measured afresh instead of on the last one's music.
 //
 // The firmware writes every setting change to its EEPROM at once (measured on firmware v1.04: one
 // byte per gain step and input, no write when the value does not change), so the corrections are
@@ -17,9 +27,9 @@
 //
 // Whether the input meters read the signal before or after the input gain is not known for the
 // real hardware yet. "unknown" is handled like "pre": if the meter actually reads after the gain,
-// the correction only reaches half of what is needed. The other way round ("post" assumed on a
-// meter that reads before the gain) the correction would run to its limit, so it is never
-// assumed: `Leveler.checkMeter()` finds out with a short 6 dB dip.
+// the correction only reaches part of what is needed (about half). The other way round ("post"
+// assumed on a meter that reads before the gain) the correction would run to its limit, so it is
+// never assumed: `Leveler.checkMeter()` finds out with a short 6 dB dip.
 
 import { clamp, gainDbToRaw, gainRawToDb } from './codecs.ts';
 import { dynamicsActive, meterZones, type Meters } from './meters.ts';
@@ -60,10 +70,12 @@ export const LEVELER_LIMITS = {
 } as const;
 
 interface SpeedSpec {
-  /** window of the level that decides to lower, and when to stop */
+  /** window of the average level (history, breakdowns) */
   mid: number;
-  /** window of the average a sudden drop is measured against */
+  /** window of the average shown to the DJ */
   long: number;
+  /** window of the loud moments that decide to lower, and when to stop */
+  recent: number;
   /** window of the loud parts of the record, that decide to raise */
   loud: number;
   /** time between two steps up / down */
@@ -73,9 +85,9 @@ interface SpeedSpec {
   breakMax: number;
 }
 export const LEVELER_SPEEDS: Readonly<Record<LevelerSpeed, SpeedSpec>> = {
-  slow: { mid: 20_000, long: 60_000, loud: 60_000, up: 8_000, down: 3_000, breakMax: 180_000 },
-  normal: { mid: 10_000, long: 30_000, loud: 40_000, up: 4_000, down: 1_500, breakMax: 120_000 },
-  fast: { mid: 5_000, long: 15_000, loud: 20_000, up: 2_000, down: 1_000, breakMax: 90_000 },
+  slow: { mid: 20_000, long: 60_000, recent: 30_000, loud: 90_000, up: 8_000, down: 3_000, breakMax: 180_000 },
+  normal: { mid: 10_000, long: 30_000, recent: 20_000, loud: 60_000, up: 4_000, down: 1_500, breakMax: 120_000 },
+  fast: { mid: 5_000, long: 15_000, recent: 10_000, loud: 30_000, up: 2_000, down: 1_000, breakMax: 90_000 },
 };
 
 /** size of one correction step, dB */
@@ -97,13 +109,15 @@ const SILENCE_DB = -50;
 const REL_GATE_DB = 10;
 /** share of non-silent readings a window needs */
 const MIN_FILL = 0.5;
-/** the loud parts of a record: this share of its loudest 3 s blocks */
+/** the loud parts of the music: this share of its loudest 3 s blocks */
 const BLOCK_MS = 3_000;
-const LOUD_SHARE = 0.4;
-/** a level this far below the average is a breakdown, not a quieter record (yet)... */
+const LOUD_SHARE = 0.5;
+/** an average this far below the loud parts is a breakdown, not a quieter record (yet)... */
 const BREAK_DB = 6;
-/** ...and the breakdown is over when the level comes back this close to the level before it */
+/** ...and the breakdown is over when the level comes back this close to the loud parts before it */
 const BACK_DB = 3;
+/** after this long without music (needle up, another DJ) the music is measured afresh */
+const FRESH_SILENCE_MS = 3_000;
 /** clipping or limiting during this share of the last 10 s: the correction added is taken back */
 const PROTECT_MS = 10_000;
 const PROTECT_SHARE = 0.5;
@@ -164,9 +178,11 @@ export interface LevelerState {
   status: LevelerStatus;
   /** level of the mix after the input gain over the last 3 s, dBFS (null: silence, no reading) */
   level: number | null;
-  /** the same over the decision window */
+  /** its average over the last tens of seconds */
   average: number | null;
-  /** level of the loud parts of the record (its loudest 3 s blocks): a record goes up only when they are too quiet */
+  /** loud moments of the last seconds (the loudest half of the 3 s blocks): too loud, the gain goes down */
+  recent: number | null;
+  /** loud parts of the record over the last minute: a record goes up only when they are too quiet */
   loud: number | null;
   /** dB added to the reference gain by the automatic gain */
   correction: number;
@@ -297,7 +313,11 @@ export class LevelerCore {
   /** what the decisions use, without the correction (see measure()) */
   private short: number | null = null;
   private mid: number | null = null;
+  private recentLevel: number | null = null;
   private loudLevel: number | null = null;
+  /** readings before this time are left out (music measured afresh after a silence) */
+  private freshFrom = 0;
+  private silentSince: number | null = null;
   /** level before a sudden drop while the music has not come back, and until when to wait for it */
   private breakRef: number | null = null;
   private breakUntil = 0;
@@ -357,6 +377,12 @@ export class LevelerCore {
     if (l0 !== null && l0 + this.correction < SILENCE_DB) l0 = null;
     const limit = status !== 0 && limiting(status, cfg);
     this.samples.push({ t: now, l0, clip, limit });
+    if (l0 === null) this.silentSince ??= now;
+    else {
+      // music again after a silence (needle up, another DJ): what came before does not count
+      if (this.silentSince !== null && now - this.silentSince >= FRESH_SILENCE_MS) { this.freshFrom = now; this.breakRef = null; }
+      this.silentSince = null;
+    }
     if (clip) this.pointClip = true;
     if (limit) this.pointLimit = true;
     const sp = LEVELER_SPEEDS[s.speed];
@@ -368,16 +394,17 @@ export class LevelerCore {
     if (now - this.lastPoint >= LEVELER_HISTORY_EVERY_MS) this.addPoint(now, sp);
   }
 
-  /** Levels the decisions use (the readings of a pause left out), and the breakdowns. */
+  /** Levels the decisions use (the readings of a pause, or before a silence, left out), and the breakdowns. */
   private measure(now: number, sp: SpeedSpec): void {
-    const from = this.pausedUntil;
+    const from = Math.max(this.pausedUntil, this.freshFrom);
     this.short = this.estimate(now, SHORT_MS, 0.8, from);
     const mid = this.estimate(now, sp.mid, 0.8, from);
-    const long = this.estimate(now, sp.long, 0.8, from);
     this.mid = mid;
-    this.loudLevel = this.loud(now, sp.loud, 0.8, from);
+    this.recentLevel = this.loud(now, sp.recent, 0.8, from);
+    const loud = this.loud(now, sp.loud, 0.8, from);
+    this.loudLevel = loud;
     if (this.breakRef === null) {
-      if (mid !== null && long !== null && mid < long - BREAK_DB) { this.breakRef = long; this.breakUntil = now + sp.breakMax; }
+      if (mid !== null && loud !== null && mid < loud - BREAK_DB) { this.breakRef = loud; this.breakUntil = now + sp.breakMax; }
     } else if ((mid !== null && mid >= this.breakRef - BACK_DB) || now >= this.breakUntil) this.breakRef = null;
   }
 
@@ -386,10 +413,11 @@ export class LevelerCore {
     const c = this.correction;
     const { target, tolerance } = this.settings;
     const avg = this.estimate(now, sp.mid, 0.3);
-    const loud = this.loud(now, sp.loud, 0.3) ?? avg;
+    const recent = this.loud(now, sp.recent, 0.3) ?? avg;
+    const loud = this.loud(now, sp.loud, 0.3) ?? recent;
     let zone: LevelerPoint['zone'] = null;
-    if (avg !== null && loud !== null && this.breakRef === null) {
-      zone = avg + c > target + tolerance ? 1 : avg + c < target - tolerance && loud + c < target - tolerance ? -1 : 0;
+    if (avg !== null && recent !== null && loud !== null && this.breakRef === null) {
+      zone = recent + c > target + tolerance ? 1 : avg + c < target - tolerance && loud + c < target - tolerance ? -1 : 0;
     }
     this.history.push({
       t: now, level: avg === null ? null : round1(avg + c), correction: c, zone,
@@ -459,8 +487,8 @@ export class LevelerCore {
     return powerMean(valid.filter((v) => v >= m - REL_GATE_DB));
   }
 
-  /** Level of the loud parts without correction: the loudest 3 s blocks of a window (the drops,
-   *  the choruses), so intros, breakdowns and transitions do not pull it down. */
+  /** Level of the loud parts without correction: the loudest half of the 3 s blocks of a window (the
+   *  drops, the choruses), so intros, breakdowns and transitions do not pull it down. */
   loud(now: number, windowMs: number, minCover = 0.8, from = 0): number | null {
     const all = this.window(now, windowMs, minCover, from);
     if (!all) return null;
@@ -547,18 +575,20 @@ export class LevelerCore {
     const T = s.target, tol = s.tolerance;
     const aMid = this.mid + c;
     const aShort = this.short === null ? null : this.short + c;
+    const aRecent = this.recentLevel === null ? null : this.recentLevel + c;
     const aLoud = this.loudLevel === null ? null : this.loudLevel + c;
     const held = this.breakRef !== null;
-    // hysteresis: start outside the zone, stop half way back in
-    if (this.mode === 'lowering' && aMid <= T + tol / 2 + EPS) this.mode = 'idle';
-    if (this.mode === 'raising' && (held || guard || aMid >= T - tol / 2 - EPS || (aLoud !== null && aLoud >= T - tol / 2 - EPS))) this.mode = 'idle';
+    // hysteresis: start outside the zone, stop half way back in. Down: the loud moments of the last
+    // seconds; up: the loud parts of the record, and never past what would bring it down again
+    if (this.mode === 'lowering' && (aRecent === null || aRecent <= T + tol / 2 + EPS)) this.mode = 'idle';
+    if (this.mode === 'raising' && (held || guard || aLoud === null || aLoud >= T - tol / 2 - EPS || (aRecent !== null && aRecent >= T + tol / 2 - EPS))) this.mode = 'idle';
     // a start needs the last seconds on the same side too (not the tail of a drop or of a breakdown)
     if (this.mode === 'idle' && aShort !== null) {
-      if (aMid > T + tol + EPS && aShort > T + tol + EPS) this.mode = 'lowering';
+      if (aRecent !== null && aRecent > T + tol + EPS && aShort > T + tol + EPS) this.mode = 'lowering';
       else if (aMid < T - tol - EPS && aShort < T - tol - EPS) {
+        if (held) { this.status = 'break'; return null; }
         if (aLoud === null) { this.status = 'waiting'; return null; }
         if (aLoud < T - tol - EPS) {
-          if (held) { this.status = 'break'; return null; }
           if (guard) { this.status = 'protect'; return null; }
           this.mode = 'raising';
         }
@@ -628,12 +658,14 @@ export class LevelerCore {
     const short = this.estimate(now, SHORT_MS, 0.3);
     const mid = this.estimate(now, sp.mid, 0.3);
     const long = this.estimate(now, sp.long, 0.5) ?? mid;
+    const recent = this.loud(now, sp.recent, 0.3) ?? short;
     const loud = this.loud(now, sp.loud, 0.3) ?? long;
     return {
       settings: cloneLevelerSettings(this.settings),
       status: this.status,
       level: short === null ? null : round1(short + c),
       average: long === null ? null : round1(long + c),
+      recent: recent === null ? null : round1(recent + c),
       loud: loud === null ? null : round1(loud + c),
       correction: c,
       writes: this.writesInLastHour(now),
@@ -828,10 +860,10 @@ export class Leveler {
     return st;
   }
 
-  /** The level measured now becomes the target. */
+  /** The level measured now becomes the target: the loud parts, the level the decisions hold. */
   takeTarget(): LevelerState {
     const st = this.state();
-    const lv = st.average ?? st.level;
+    const lv = st.loud ?? st.average ?? st.level;
     if (lv === null) throw new Error('aucune musique mesurée sur les entrées choisies');
     return this.update({ target: lv });
   }

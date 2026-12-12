@@ -85,13 +85,17 @@ gain des entrées où arrive la table de mixage :
 
 - il lit les vumètres des entrées choisies (4 fois par seconde) et en déduit le niveau qu’aurait la
   musique sans sa correction, en laissant de côté le silence ;
-- il corrige par pas de 0,5 dB, hors d’une zone autour de la cible, entre les limites choisies. Il
-  baisse quand la moyenne (5 à 20 s selon la vitesse) et les 3 dernières secondes sont au-dessus
-  de la zone ; il ne monte que si les passages forts du disque (les 40 % de blocs de 3 s les plus
-  forts, sur 20 à 60 s) sont eux aussi en dessous : une intro ou un passage calme ne fait rien
-  monter ;
-- un break (la moyenne tombe 6 dB sous celle des 15 à 60 dernières secondes) suspend la remontée
-  jusqu’à ce que la musique revienne à 3 dB près, ou au plus 1 min 30 à 3 min ;
+- il corrige par pas de 0,5 dB, hors d’une zone autour de la cible, entre les limites choisies, en
+  jugeant toujours les passages forts : la moitié la plus forte des blocs de 3 s. Il baisse quand
+  ceux des 20 dernières secondes (10 à 30 s selon la vitesse) et les 3 dernières secondes sont
+  au-dessus de la zone ; il ne monte que si ceux de la dernière minute (30 s à 1 min 30) et la
+  moyenne sont en dessous : une intro ou un passage calme ne fait rien monter ;
+- un break (la moyenne de 10 s tombe 6 dB sous les passages forts de la dernière minute) suspend
+  la remontée jusqu’à ce que la musique revienne à 3 dB près, ou au plus 1 min 30 à 3 min ;
+- après 3 s de silence (diamant levé, changement de DJ), la musique qui suit est mesurée à neuf :
+  le DJ d’avant ne compte plus ;
+- ces réglages viennent de 78 vrais sets (69 h) rejoués dans ce code, en 62 soirées simulées avec
+  changements de DJ : voir [gain-auto-sets-reels.md](gain-auto-sets-reels.md) ;
 - il ne monte pas quand une entrée sature ou qu’un limiteur de sortie agit, et rend sa propre
   remontée si cela dure (la moitié des 10 dernières secondes) ;
 - chaque pas passe par la session comme une modification ordinaire : tous les écrans la voient ;
@@ -160,7 +164,7 @@ servie en HTTPS, ou depuis `localhost`.
 
 | Commande | Ce qui est vérifié |
 | --- | --- |
-| `npm test` | trames, codage des valeurs, fichiers `.prs` / `.unt` octet pour octet, courbes, session (sur le DSP virtuel), pont, et **conformité au firmware** : chaque commande mesurée sur le vrai firmware (fichiers `packages/protocol/test/fixtures/`) doit modifier les mêmes octets dans le DSP virtuel |
+| `npm test` | trames, codage des valeurs, fichiers `.prs` / `.unt` octet pour octet, courbes, session (sur le DSP virtuel), pont, gain automatique (dont deux vrais sets rejoués, voir [gain-auto-sets-reels.md](gain-auto-sets-reels.md)), et **conformité au firmware** : chaque commande mesurée sur le vrai firmware (fichiers `packages/protocol/test/fixtures/`) doit modifier les mêmes octets dans le DSP virtuel |
 | `npm run test:emulator` | 12 essais de la session sur le vrai firmware dans l’émulateur (voir [emulator/](../emulator/README.md)) |
 | `node apps/web/e2e/flows.cjs` | 39 vérifications dans un vrai navigateur, sur deux écrans à la fois (Playwright) |
 | `python3 emulator/selftest.py 206` | l’émulateur lui-même : premier allumage, réglages, preset, rallumage |

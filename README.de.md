@@ -73,10 +73,11 @@ Windows-Editors ([wo Sie was finden](docs/parite-logiciel-windows.md), auf Franz
 - Helles und dunkles Farbschema, als App auf Smartphone und Tablet installierbar (über HTTPS).
 - Automatischer Pegelausgleich für Vinyl-Sets: die Bridge gleicht den Pegel von Platte zu Platte
   behutsam an (Ziel, Toleranz, Grenzen), beurteilt jede Platte nach ihren lauten Passagen, wartet
-  Breaks ab und drückt nie in einen Limiter. Eine DJ-Vollbildanzeige sagt, wann der Gain am
-  Mischpult nachzuregeln ist, und pausiert den Ausgleich für 5 Minuten (Scratchen, Mikrofon); die
-  Bilanz des Abends bleibt über einen Neustart erhalten, mit der Zahl der Schreibvorgänge im
-  DSP-Speicher.
+  Breaks ab und drückt nie in einen Limiter; abgestimmt wurde er anhand von 69 Stunden echter
+  Vinyl-Sets ([Bericht, auf Französisch](docs/gain-auto-sets-reels.md)). Eine DJ-Vollbildanzeige
+  sagt, wann der Gain am Mischpult nachzuregeln ist, und pausiert den Ausgleich für 5 Minuten
+  (Scratchen, Mikrofon); die Bilanz des Abends bleibt über einen Neustart erhalten, mit der Zahl der
+  Schreibvorgänge im DSP-Speicher.
 - Läuft auf einem Raspberry Pi am Netzwerk des Veranstaltungsorts.
 
 ![Die Übersicht: Pegel, Lautstärken, Mutes und aktive Bearbeitung jedes Kanals, mit Kompressor und Limiter, wenn sie greifen](docs/screenshots/de/overview.png)
