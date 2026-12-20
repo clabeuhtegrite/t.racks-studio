@@ -162,7 +162,13 @@ export function ValueField(p: { value: number; param: Param; onChange: (raw: num
       disabled={p.disabled}
       inputMode="decimal"
       value={text ?? p.param.fmt(p.value)}
-      onFocus={(e) => { setText(p.param.edit(p.value)); requestAnimationFrame(() => e.target.select()); }}
+      onFocus={(e) => {
+        const el = e.target;
+        setText(p.param.edit(p.value));
+        // select once the click that focused it is done, but only if it still has the focus:
+        // select() gives it back, and an Enter or Tab before that frame would land in it again
+        requestAnimationFrame(() => { if (document.activeElement === el) el.select(); });
+      }}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
