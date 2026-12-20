@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { describeSource, DSP_TCP_PORT, MODELS, type DeviceInfo, type FoundModule, type ModelId, type Role, type SourceSpec } from '@dsp-studio/protocol';
 import { confirmDialog, connectBridge, connectDevice, disconnectDevice, errorText, getState, login, promptDialog, run, selectDevice, toast, useApp } from '../state/store.ts';
 import { go } from '../state/route.ts';
+import { shareBases, ShareButton } from '../ui/QrShare.tsx';
 import { Badge, Button, Card, Field, Note, Segmented, Select, Spinner, Tabs, TextInput } from '../ui/kit.tsx';
 import { Icon, type IconName } from '../ui/icons.tsx';
 import { stateLabel } from '../ui/format.ts';
@@ -51,15 +52,18 @@ function ModeCard(): React.JSX.Element {
     await connectBridge(a);
   };
   if (mode === 'bridge') {
+    // the addresses a phone can open (not localhost, which means nothing to a phone)
+    const lan = shareBases();
     return (
       <Card className="cx-mode" title={<><Icon name="plug" size={18} />{' '}{t('Pont t.racks Studio')}</>} subtitle={t('Un ordinateur relié aux DSP partage leur pilotage avec tous les écrans du réseau.')}>
         <dl className="kv">
           <div><dt>{t('État')}</dt><dd>{status === 'online' ? <Badge tone="ok">{t('connecté')}</Badge> : <Badge tone="warn">{status === 'offline' ? t('injoignable, nouvel essai…') : t('connexion…')}</Badge>}</dd></div>
           <div><dt>{t('Version')}</dt><dd>{backend?.version || '—'}</dd></div>
           <div><dt>{t('Votre accès')}</dt><dd>{roleLabel(role)}</dd></div>
-          {served && <div><dt>{t('Adresse à ouvrir sur les autres écrans')}</dt><dd><code>{window.location.origin}{window.location.pathname}</code></dd></div>}
+          {lan.length > 0 && <div><dt>{t('Adresse à ouvrir sur les autres écrans')}</dt><dd>{lan.map((u) => <code key={u} className="block">{u}</code>)}</dd></div>}
         </dl>
         <div className="row wrap">
+          {lan.length > 0 && <ShareButton withText />}
           {(pinRequired || role !== 'admin') && <Button small icon="user" onClick={changeRole}>{t('Changer d’accès')}</Button>}
           {!served && <Button small kind="ghost" onClick={() => connect('')}>{t('Passer en mode navigateur')}</Button>}
         </div>
@@ -117,6 +121,11 @@ function DeviceRow({ d, current, admin, operate, backend }: { d: DeviceInfo; cur
           <strong>{d.label}</strong>
           {d.model && <Badge>{MODELS[d.model].name}</Badge>}
           {current && <Badge tone="accent" title={t('Les pages de réglage montrent cet appareil (il est aussi choisi dans la barre du haut).')}>{t('sélectionné')}</Badge>}
+          {d.proxy && (
+            <button type="button" className="badge badge-ok badge-btn" title={t('Relais permanent de ce DSP : voir la page Mode proxy')} onClick={() => { selectDevice(d.key); go('proxy'); }}>
+              <Icon name="relay" size={13} />{t('proxy')}
+            </button>
+          )}
         </div>
         <div className="small muted">{tm(describeSource(d.spec))} · {stateLabel(d.state)}{d.presetName ? ` · ${d.presetName}` : ''}</div>
         {d.state === 'offline' && d.error && <div className="small text-error">{errorText(d.error)}</div>}
@@ -138,7 +147,8 @@ async function added(info: DeviceInfo | null | undefined): Promise<void> {
   if (!info) return;
   toast(t('{0} ajouté', tm(info.label)), 'ok');
   selectDevice(info.key);
-  go('console');
+  // in proxy mode, the page that shows what is being read
+  go(info.proxy ? 'proxy' : 'console');
 }
 
 // ------------------------------------------------------------------------------------ add (bridge)
@@ -184,13 +194,16 @@ function useIdScan(backend: Backend): { found: { id: number; version: string }[]
 }
 
 function AddOnBridge({ backend }: { backend: Backend }): React.JSX.Element {
+  const sandbox = useApp((s) => s.sandbox);
   const [tab, setTab] = useState<AddTab>('tcp');
   const [id, setId] = useState('1');
   const [label, setLabel] = useState('');
+  const [proxy, setProxy] = useState(true);
   const idScan = useIdScan(backend);
   const deviceId = Math.min(250, Math.max(1, Number(id) || 1));
   const add = async (spec: SourceSpec): Promise<void> => {
-    await added(await run(t('Ajout de l’appareil'), () => backend.addDevice({ ...spec, deviceId } as SourceSpec, label.trim() || undefined)));
+    const asProxy = proxy && !sandbox && spec.kind !== 'demo';
+    await added(await run(t('Ajout de l’appareil'), () => backend.addDevice({ ...spec, deviceId } as SourceSpec, label.trim() || undefined, asProxy ? { proxy: true } : undefined)));
   };
   const props: AddProps = {
     backend, onAdd: add, idScan, id, setId,
@@ -198,6 +211,12 @@ function AddOnBridge({ backend }: { backend: Backend }): React.JSX.Element {
       <Field label={t('Nom (facultatif)')} hint={t('Pour reconnaître l’appareil : « Façade », « Retours »…')}>
         <TextInput value={label} onChange={setLabel} maxLength={60} placeholder={t('Par défaut : le type de liaison')} label={t('Nom de l’appareil')} />
       </Field>
+    ),
+    proxy: sandbox ? null : (
+      <label className="check cx-proxy" title={t('Lit tout ce que contient le DSP sans rien changer (le son continue), garde cet état dans la bibliothèque, suit les changements faits ailleurs et le reconnecte au démarrage du pont.')}>
+        <input type="checkbox" checked={proxy} onChange={(e) => setProxy(e.target.checked)} />
+        <span>{t('Mode proxy : reprendre le DSP tel qu’il est réglé et le garder connecté')}</span>
+      </label>
     ),
   };
   return (
@@ -220,9 +239,11 @@ interface AddProps {
   backend: Backend; onAdd: (s: SourceSpec) => Promise<void>; idScan: ReturnType<typeof useIdScan>; id: string; setId: (v: string) => void;
   /** the optional name field, shared by every kind of link */
   name: React.ReactNode;
+  /** the proxy mode box (real devices only) */
+  proxy: React.ReactNode;
 }
 
-function AddTcp({ backend, onAdd, idScan, id, setId, name }: AddProps): React.JSX.Element {
+function AddTcp({ backend, onAdd, idScan, id, setId, name, proxy }: AddProps): React.JSX.Element {
   const sandbox = useApp((s) => s.sandbox);
   const [host, setHost] = useState('');
   const [port, setPort] = useState(String(DSP_TCP_PORT));
@@ -268,6 +289,7 @@ function AddTcp({ backend, onAdd, idScan, id, setId, name }: AddProps): React.JS
       </div>
       <IdField value={id} onChange={setId} found={idScan.found} scanning={idScan.scanning} onScan={host.trim() ? () => idScan.scan(spec()) : undefined} />
       {name}
+      {proxy}
       <div className="row"><Button type="submit" kind="primary" icon="plus" disabled={!host.trim()}>{t('Ajouter')}</Button></div>
     </form>
   );
@@ -284,7 +306,7 @@ function usePorts(backend: Backend): { ports: PortsInfo | null; refresh: () => v
   return { ports, refresh: () => setN((x) => x + 1) };
 }
 
-function AddUsb({ backend, onAdd, idScan, id, setId, name }: AddProps): React.JSX.Element {
+function AddUsb({ backend, onAdd, idScan, id, setId, name, proxy }: AddProps): React.JSX.Element {
   const { ports, refresh } = usePorts(backend);
   const [path, setPath] = useState('');
   const usb = ports?.usb;
@@ -306,12 +328,13 @@ function AddUsb({ backend, onAdd, idScan, id, setId, name }: AddProps): React.JS
       </div>
       <IdField value={id} onChange={setId} found={idScan.found} scanning={idScan.scanning} onScan={chosen ? () => idScan.scan({ kind: 'usb', path: chosen.path }) : undefined} />
       {name}
+      {proxy}
       <div className="row"><Button kind="primary" icon="plus" disabled={!chosen} onClick={() => { if (chosen) void onAdd({ kind: 'usb', path: chosen.path }); }}>{t('Ajouter')}</Button></div>
     </div>
   );
 }
 
-function AddSerial({ backend, onAdd, idScan, id, setId, name }: AddProps): React.JSX.Element {
+function AddSerial({ backend, onAdd, idScan, id, setId, name, proxy }: AddProps): React.JSX.Element {
   const { ports, refresh } = usePorts(backend);
   const [path, setPath] = useState('');
   const [baud, setBaud] = useState(115200);
@@ -337,6 +360,7 @@ function AddSerial({ backend, onAdd, idScan, id, setId, name }: AddProps): React
       <p className="small muted">{t('Le DSP parle à 115200 bauds, 8 bits, sans parité. En RS-485, plusieurs DSP peuvent partager la ligne : donnez à chacun un ID différent (écran Appareil > Réseau).')}</p>
       <IdField value={id} onChange={setId} found={idScan.found} scanning={idScan.scanning} onScan={path.trim() ? () => idScan.scan(spec()) : undefined} />
       {name}
+      {proxy}
       <div className="row"><Button type="submit" kind="primary" icon="plus" disabled={!path.trim()}>{t('Ajouter')}</Button></div>
     </form>
   );

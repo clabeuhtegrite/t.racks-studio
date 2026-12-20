@@ -216,6 +216,10 @@ export interface NativeUnitFile {
   system: UnitSystem | null;
   live: DeviceConfig | null;
   presets: (UnitPreset | null)[];
+  /** state found by the proxy mode: preset that was active (0 = F00) */
+  activePreset?: number;
+  /** state found by the proxy mode: false when the content of the presets could not be read */
+  presetsRead?: boolean;
 }
 export type NativeFile = NativePresetFile | NativeUnitFile;
 
@@ -289,7 +293,11 @@ export function decodeNative(text: string): NativeFile {
 /** Opens any supported file (editor .prs / .unt, or native JSON). */
 export type OpenedFile =
   | { kind: 'preset'; source: 'prs' | 'native'; model: ModelId; config: DeviceConfig; name: string }
-  | { kind: 'unit'; source: 'unt' | 'native'; model: ModelId; unit: UnitFile; live: DeviceConfig | null; name: string };
+  | {
+    kind: 'unit'; source: 'unt' | 'native'; model: ModelId; unit: UnitFile; live: DeviceConfig | null; name: string;
+    /** the file holds no system settings (a state found by the proxy mode): unit.system is blank, never restore it */
+    noSystem?: boolean;
+  };
 
 export function openFile(bytes: Uint8Array, fileName = '', base?: DeviceConfig): OpenedFile {
   const ed = detectEditorFile(bytes);
@@ -307,5 +315,5 @@ export function openFile(bytes: Uint8Array, fileName = '', base?: DeviceConfig):
   const f = decodeNative(text);
   if (f.kind === 'preset') return { kind: 'preset', source: 'native', model: f.model, config: f.config, name: f.name };
   const unit: UnitFile = { model: f.model, system: f.system ?? decodeUnitSystem([]), presets: f.presets };
-  return { kind: 'unit', source: 'native', model: f.model, unit, live: f.live, name: f.name };
+  return { kind: 'unit', source: 'native', model: f.model, unit, live: f.live, name: f.name, ...(f.system ? {} : { noSystem: true }) };
 }

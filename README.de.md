@@ -78,6 +78,15 @@ Windows-Editors ([wo Sie was finden](docs/parite-logiciel-windows.md), auf Franz
   sagt, wann der Gain am Mischpult nachzuregeln ist, und pausiert den Ausgleich für 5 Minuten
   (Scratchen, Mikrofon); die Bilanz des Abends bleibt über einen Neustart erhalten, mit der Zahl der
   Schreibvorgänge im DSP-Speicher.
+- **Proxy-Modus** für einen bereits installierten und eingestellten DSP: t.racks Studio liest alles,
+  was er enthält, seine 20 Presets inbegriffen, ohne den Ton zu verändern (die Presets werden aus
+  seinem Speicher gelesen, nie abgerufen), behält diesen „vorgefundenen Zustand“ in der Bibliothek,
+  übernimmt anderswo gemachte Änderungen (Windows-Software, andere Verbindung) und verbindet sich
+  nach einem Abbruch oder einem Neustart der Bridge von selbst wieder: Er steuert den DSP dauerhaft,
+  automatischer Pegelausgleich inbegriffen. Eine Taste stellt den vorgefundenen Zustand wieder her.
+- **Begleiter für Smartphone und Tablet**: Ein QR-Code auf dem Computer öffnet auf einem Smartphone
+  oder Tablet im selben Netzwerk die Seite **Fernbedienung** (Lautstärken, Mutes, Presets und
+  Auto-Pegel mit großen Tasten) oder die ganze App.
 - Läuft auf einem Raspberry Pi am Netzwerk des Veranstaltungsorts.
 
 ![Die Übersicht: Pegel, Lautstärken, Mutes und aktive Bearbeitung jedes Kanals, mit Kompressor und Limiter, wenn sie greifen](docs/screenshots/de/overview.png)
@@ -115,6 +124,11 @@ sich: Sie verbinden und trennen sie auf diesem Bildschirm.
 | **Ethernet** | Suche im Netzwerk oder IP-Adresse des DSP (ab Werk 192.168.1.101) |
 | **USB** | ein DSP am Computer, auf dem die Bridge läuft |
 | **RS&#8209;232 / RS&#8209;485** | über einen seriellen Adapter (`COM3` unter Windows, `/dev/ttyUSB0` unter Linux); DSPs an einem gemeinsamen RS-485-Bus werden über ihre ID unterschieden |
+
+Für einen bereits eingestellten DSP im Betrieb lassen Sie beim Hinzufügen das Kästchen
+**Proxy-Modus** angekreuzt: t.racks Studio übernimmt seine Einstellungen unverändert, ohne ihm etwas
+zu senden, und die Seite **Proxy-Modus** zeigt, was es vorgefunden hat. Die QR-Code-Taste der oberen
+Leiste öffnet t.racks Studio auf einem Smartphone oder Tablet.
 
 ### Optionen
 
@@ -205,7 +219,7 @@ npm test                      # Unit-Tests: Protokoll, Firmware-Konformität, Br
 npm run typecheck
 npm run dev:bridge            # eine Bridge mit eigenen Daten (.dev/), dann in einem anderen Terminal:
 npm run dev                   # die Oberfläche mit Hot Reload, auf http://localhost:5173
-node apps/web/e2e/flows.cjs   # 41 End-to-End-Prüfungen im Browser (Playwright, Bridge gestartet)
+node apps/web/e2e/flows.cjs   # 48 End-to-End-Prüfungen im Browser (Playwright, Bridge gestartet)
 ```
 
 | Ordner | |

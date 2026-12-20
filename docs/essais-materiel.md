@@ -1,7 +1,7 @@
 # Essais sur un vrai appareil
 
 t.racks Studio a été vérifié sur le vrai firmware v1.04, exécuté dans [l’émulateur](../emulator/README.md) :
-commandes, presets, fichiers, verrouillage, compteur PTS, mémoire système, et 41 vérifications de bout
+commandes, presets, fichiers, verrouillage, compteur PTS, mémoire système, mode proxy, et 48 vérifications de bout
 en bout dans le navigateur. Quelques points ne peuvent se vérifier qu’avec un boîtier : le son et les
 vumètres, l’USB, le module Ethernet lui-même, un bus RS-485 avec plusieurs appareils, la façade et
 les vrais redémarrages. Cette page dit quoi essayer, et comment enregistrer les échanges si quelque
@@ -60,6 +60,11 @@ sur l’appareil.
 | Gain auto : break et silence | un break de 20 s, puis lever le diamant | le gain ne remonte pas pendant le break ; « Silence : en pause » quand le diamant est levé | — |
 | Gain auto : limiteur | limiteur d’une sortie réglé bas (par exemple −20 dB), puis un disque nettement plus faible | le gain ne monte pas tant que le limiteur agit (« Saturation ou limiteur : ne monte plus ») ; l’écran DJ dit « Ne montez pas le gain » | — |
 | Gain auto : pause et redémarrage | écran DJ > Pause 5 min, puis débrancher et rebrancher le Raspberry Pi | le gain ne bouge plus pendant la pause ; après le redémarrage, le bilan de la soirée et le compte des écritures sont toujours là | — |
+| Mode proxy : lecture | ajouter l’appareil avec la case « Mode proxy » cochée, de la musique en cours | le son ne change à aucun moment ; la page Mode proxy dit « sans rappeler de preset » et liste les mêmes presets que la façade ; le preset actif est le bon. Si elle dit que le DSP ne garde pas ses presets là où t.racks Studio les cherche, joindre la version du firmware (Appareil > Général) | ✓ |
+| Mode proxy : changements faits ailleurs | rappeler un preset depuis la façade, puis changer un volume depuis le logiciel Windows par une autre liaison (USB si t.racks Studio est en Ethernet) | dans les 20 s, t.racks Studio affiche le preset et le volume, et la page Mode proxy les note dans « Changements faits ailleurs » | ✓ (sans la façade) |
+| Mode proxy : retour à l’état trouvé | changer quelques réglages et enregistrer un preset, puis Mode proxy > Revenir à cet état | les presets modifiés, le preset actif et les réglages reviennent comme à l’ajout ; les réglages système (ID, IP, verrouillage) ne bougent pas | ✓ |
+| Mode proxy : redémarrage | débrancher le Raspberry Pi (ou arrêter le pont), puis le relancer | l’appareil est reconnecté seul, sans que rien ne soit envoyé au DSP ; le gain auto reprend | ✓ pont ; Raspberry Pi : — |
+| Télécommande | sur un téléphone du même Wi-Fi, viser le QR code de la barre du haut | l’écran Télécommande s’ouvre sur le même appareil ; volumes, mutes et rappels de presets s’entendent et apparaissent sur l’ordinateur | ✓ (sans le son) |
 
 À la fin, restaurez la sauvegarde du début si besoin.
 

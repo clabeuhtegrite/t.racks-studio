@@ -20,6 +20,9 @@ import { LibraryView } from '../views/LibraryView.tsx';
 import { SheetView } from '../views/SheetView.tsx';
 import { LevelView } from '../views/LevelView.tsx';
 import { DjView } from '../views/DjView.tsx';
+import { ProxyView } from '../views/ProxyView.tsx';
+import { RemoteView } from '../views/RemoteView.tsx';
+import { ShareButton } from '../ui/QrShare.tsx';
 import { LANGS, t, tm, tx, type Lang } from '../i18n.tsx';
 
 type NavGroup = 'live' | 'sound' | 'memory' | 'system';
@@ -28,6 +31,7 @@ const nav = (): NavItem[] => [
   { view: 'vue', label: t('Vue globale'), icon: 'overview', group: 'live', mobile: true },
   { view: 'console', label: t('Console'), icon: 'console', group: 'live', mobile: true },
   { view: 'niveau', label: t('Gain auto'), icon: 'gauge', group: 'live' },
+  { view: 'telecommande', label: t('Télécommande'), icon: 'remote', group: 'live' },
   { view: 'canal', label: t('Canaux'), icon: 'eq', group: 'sound', mobile: true },
   { view: 'geq', label: t('EQ graphique'), icon: 'geq', group: 'sound' },
   { view: 'dynamique', label: t('Dynamique'), icon: 'dynamics', group: 'sound' },
@@ -38,6 +42,7 @@ const nav = (): NavItem[] => [
   { view: 'appareil', label: t('Appareil'), icon: 'device', group: 'system' },
   { view: 'outils', label: t('Outils'), icon: 'tools', group: 'system' },
   { view: 'connexion', label: t('Connexion'), icon: 'plug', group: 'system' },
+  { view: 'proxy', label: t('Mode proxy'), icon: 'relay', group: 'system' },
 ];
 const groupLabel = (g: NavGroup): string => (g === 'live' ? t('En direct') : g === 'sound' ? t('Traitement') : g === 'memory' ? t('Mémoires') : t('Système'));
 const NEEDS_CONFIG: ViewId[] = ['console', 'canal', 'geq', 'dynamique', 'delais', 'matrice', 'fiche', 'niveau'];
@@ -136,17 +141,19 @@ export function App(): React.JSX.Element {
       case 'bibliotheque': body = <LibraryView />; break;
       case 'fiche': body = <SheetView />; break;
       case 'niveau': body = <LevelView />; break;
-      case 'dj': body = null; break;
+      case 'proxy': body = <ProxyView />; break;
+      case 'dj': case 'telecommande': body = null; break;
     }
   }
 
-  // DJ screen: the whole screen, without the menus
-  if (route.view === 'dj' && status !== 'starting') {
+  // DJ screen and remote screen: the whole screen, without the menus
+  if ((route.view === 'dj' || route.view === 'telecommande') && status !== 'starting') {
     return (
       <>
-        <DjView />
+        {route.view === 'dj' ? <DjView /> : <RemoteView />}
         <Toasts />
         <DialogHost />
+        {route.view === 'telecommande' && <BusyOverlay />}
       </>
     );
   }
@@ -267,6 +274,7 @@ function TopBar(): React.JSX.Element {
       <div className="top-spacer" />
       {mode === 'local' && <Badge tone="muted" title={t('Le navigateur pilote directement le DSP')}>{t('Navigateur')}</Badge>}
       {sandbox && <DemoBadge />}
+      {mode === 'bridge' && <ShareButton />}
       {(role !== 'admin' || pinRequired) && <RoleButton />}
       {mirror && config && role !== 'viewer' && <HistoryButtons />}
     </header>

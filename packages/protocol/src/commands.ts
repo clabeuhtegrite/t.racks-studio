@@ -3,6 +3,7 @@
 // in the emulator; replies noted are what the firmware answers.
 
 import { asciiBytes } from './codecs.ts';
+import { EEPROM_READ_LIMIT } from './eeprom.ts';
 
 export const CMD = {
   ACK: 0x01, // reply
@@ -87,7 +88,11 @@ export const cmd = {
   presetInfo: () => c(CMD.PRESET_INFO),
   presetName: (slot: number) => c(CMD.GET_PRESET_NAME, [slot - 1]), // slot 1..20
   lockStatus: () => c(CMD.LOCK_STATUS),
-  eepromRead: (addr: number, len: number) => c(CMD.EEPROM_READ, [...w(addr), len]),
+  /** `len` up to EEPROM_READ_LIMIT: a longer read hangs firmware v1.04 (see eeprom.ts) */
+  eepromRead: (addr: number, len: number) => {
+    if (!(Number.isInteger(len) && len >= 1 && len <= EEPROM_READ_LIMIT)) throw new RangeError(`lecture mémoire de ${len} octets : ${EEPROM_READ_LIMIT} au plus`);
+    return c(CMD.EEPROM_READ, [...w(addr), len]);
+  },
   eepromWrite: (addr: number, bytes: number[]) => c(CMD.EEPROM_WRITE, [...w(addr), bytes.length, ...bytes]),
 
   loadPreset: (n: number) => c(CMD.LOAD_PRESET, [n]),

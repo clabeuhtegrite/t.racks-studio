@@ -8,7 +8,7 @@
 
 import {
   actionKey, applyAction, inverseActions, linkedChannels, MODELS, validateAction,
-  type Action, type DeviceConfig, type DeviceInfo, type LevelerState, type SessionSnapshot,
+  type Action, type DeviceConfig, type DeviceInfo, type LevelerState, type ProxyState, type SessionSnapshot,
 } from '@dsp-studio/protocol';
 import type { Backend } from './types.ts';
 
@@ -88,6 +88,9 @@ export class DeviceMirror {
   /** automatic gain of the device (levels for the DJ screen too) */
   leveler: LevelerState | null = null;
   levelerRev = 0;
+  /** proxy mode of the device */
+  proxy: ProxyState | null = null;
+  proxyRev = 0;
   frames: FrameLine[] = [];
   undoStack: UndoEntry[] = [];
   redoStack: UndoEntry[] = [];
@@ -101,6 +104,7 @@ export class DeviceMirror {
   private meterListeners = new Set<Fn>();
   private frameListeners = new Set<Fn>();
   private levelerListeners = new Set<Fn>();
+  private proxyListeners = new Set<Fn>();
   private unsubs: (() => void)[] = [];
   private onError: (msg: string) => void;
   private alive = true;
@@ -118,6 +122,12 @@ export class DeviceMirror {
   subscribeMeters = (f: Fn): (() => void) => { this.meterListeners.add(f); return () => { this.meterListeners.delete(f); }; };
   subscribeFrames = (f: Fn): (() => void) => { this.frameListeners.add(f); return () => { this.frameListeners.delete(f); }; };
   subscribeLeveler = (f: Fn): (() => void) => { this.levelerListeners.add(f); return () => { this.levelerListeners.delete(f); }; };
+  subscribeProxy = (f: Fn): (() => void) => { this.proxyListeners.add(f); return () => { this.proxyListeners.delete(f); }; };
+  setProxy(s: ProxyState | null): void {
+    this.proxy = s;
+    this.proxyRev++;
+    for (const f of this.proxyListeners) f();
+  }
   private setLeveler(s: LevelerState | null): void {
     this.leveler = s;
     this.levelerRev++;
@@ -147,6 +157,7 @@ export class DeviceMirror {
         for (const f of this.meterListeners) f();
       }),
       b.on('leveler', (e) => { if (e.key === this.key) this.setLeveler(e.state); }),
+      b.on('proxy', (e) => { if (e.key === this.key) this.setProxy(e.state); }),
       b.on('frame', (e) => {
         if (e.key !== this.key) return;
         this.frames.push({ dir: e.dir, hex: e.hex, at: e.at });
@@ -179,9 +190,10 @@ export class DeviceMirror {
   async resubscribe(): Promise<void> {
     if (!this.alive || this.backend.status !== 'online') return;
     try {
-      const { info, snap, leveler } = await this.backend.subscribe(this.key, this.debug);
+      const { info, snap, leveler, proxy } = await this.backend.subscribe(this.key, this.debug);
       this.info = info;
       if (leveler !== undefined) this.setLeveler(leveler);
+      if (proxy !== undefined) this.setProxy(proxy);
       this.pending = [];
       if (snap) this.onSnapshot(snap); else { this.snap = null; this.config = null; this.bump(); }
     } catch (e) {

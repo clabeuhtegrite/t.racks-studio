@@ -208,6 +208,31 @@ L’ID et l’adresse IP sont pris en compte au prochain allumage : c’est au d
 transmet l’adresse à son module Ethernet (trames `B8` et `BE`, adressées au module et que t.racks Studio
 ignore).
 
+### Les presets dans la même mémoire
+
+`19` lit en fait n’importe quelle adresse de la mémoire de réglages (firmware v1.04, vérifié sur les
+deux modèles avec l’émulateur du vrai firmware). Après la mémoire système viennent les 20 presets de
+l’utilisateur, puis les réglages en cours :
+
+| Adresse | Contenu |
+| --- | --- |
+| 0x17 + k × S | preset U(k + 1), k = 0 … 19 |
+| 0x17 + 20 × S | réglages en cours (0x4A4F sur le 206, 0x715F sur le 408) |
+
+S vaut 950 octets sur le 206 et 1450 sur le 408. Chaque bloc reprend l’image de configuration (celle
+des pages `27`) depuis son début jusqu’aux masques de bypass des bandes (exclus) : ton, unité des
+délais et bypass des égaliseurs ne sont pas gardés. Le premier octet vaut `FF` pour un preset de
+l’utilisateur ; une mémoire jamais utilisée commence par `00`, suivi de `FF`. Le bloc des réglages en
+cours est égal à ce que renvoient les pages `27` : c’est le contrôle que fait t.racks Studio avant de
+se fier à cette lecture.
+
+C’est ce qui permet au mode proxy de lire les 20 presets **sans les rappeler**, donc sans changer le
+son (le logiciel Windows, lui, rappelle chaque mémoire tour à tour pour sa sauvegarde complète).
+t.racks Studio lit par blocs de 50 octets, comme les pages : **une lecture de 255 octets a bloqué
+l’émulateur du 206** (plus aucune réponse jusqu’au redémarrage), 250 passent ; t.racks Studio refuse
+toute lecture de plus de 250 octets. Sur un autre firmware, si le contrôle échoue, seuls les noms des
+presets sont repris et la sauvegarde complète revient à la méthode du logiciel Windows.
+
 ## Fichiers du logiciel Windows
 
 - `.prs` (un preset) : `***DSP206V010***` ou `***DSP408V010***` (16 octets), la configuration du nom

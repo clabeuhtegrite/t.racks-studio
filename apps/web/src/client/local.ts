@@ -3,8 +3,9 @@
 // from a static web host), and offers the same operations as the bridge.
 
 import {
-  callSession, DeviceSession, describeSource, Leveler, probeIds, restoreLevelerSettings, restoreLevelerTotals, sourceKey, validateAction, VirtualDsp,
-  type Action, type DeviceInfo, type DeviceState, type FoundModule, type LevelerSettings, type LevelerState, type LevelerTotals, type Role, type SessionSnapshot, type SourceSpec, type Transport,
+  callSession, DeviceProxy, DeviceSession, describeSource, Leveler, probeIds, restoreLevelerSettings, restoreLevelerTotals, sourceKey, validateAction, VirtualDsp,
+  type Action, type DeviceInfo, type DeviceState, type FoundModule, type LevelerSettings, type LevelerState, type LevelerTotals, type ProxyHost, type ProxyOp,
+  type ProxyReference, type ProxyState, type Role, type SessionSnapshot, type SourceSpec, type Transport,
 } from '@dsp-studio/protocol';
 import { Emitter, APP_VERSION, type Backend, type BackendEvents, type BackendStatus, type LevelerOp, type LibraryApi, type LibraryDraft, type LibraryEntry, type LibrarySummary, type PortsInfo } from './types.ts';
 import { DSP_HID_FILTER, grantedHidDevices, hasWebHid, hasWebSerial, serialPortName, webHidTransport, webSerialTransport } from './webtransports.ts';
@@ -52,6 +53,8 @@ class LocalLibrary implements LibraryApi {
 }
 
 type Opener = () => Promise<{ transport: Transport; sim?: VirtualDsp }>;
+/** What the browser remembers of a device. */
+interface SavedDevice { spec: SourceSpec; label?: string; proxy?: boolean; reference?: ProxyReference | null }
 
 class LocalDevice {
   readonly key: string;
@@ -61,24 +64,26 @@ class LocalDevice {
   error: string | null = null;
   session: DeviceSession | null = null;
   sim: VirtualDsp | null = null;
+  readonly proxy: DeviceProxy;
   private opener: Opener;
   private onChange: () => void;
   private forward: (ev: 'snapshot' | 'action' | 'meters' | 'frame', v: unknown) => void;
   private stopped = true;
   private opening = false;
 
-  constructor(spec: SourceSpec, opener: Opener, onChange: () => void, forward: LocalDevice['forward'], label?: string) {
+  constructor(spec: SourceSpec, opener: Opener, onChange: () => void, forward: LocalDevice['forward'], label: string | undefined, host: ProxyHost, saved: Partial<SavedDevice> = {}) {
     this.spec = spec;
     this.key = sourceKey(spec);
     this.label = label ?? describeSource(spec);
     this.opener = opener;
     this.onChange = onChange;
     this.forward = forward;
+    this.proxy = new DeviceProxy({ on: saved.proxy, reference: saved.reference, host, label: () => this.label });
   }
 
   info(): DeviceInfo {
     const snap = this.session?.snap;
-    return { key: this.key, label: this.label, spec: this.spec, state: this.state, error: this.error, model: snap?.model ?? null, presetName: snap?.config?.presetName ?? '' };
+    return { key: this.key, label: this.label, spec: this.spec, state: this.state, error: this.error, model: snap?.model ?? null, presetName: snap?.config?.presetName ?? '', proxy: this.proxy.on };
   }
   private set(state: DeviceState, error: string | null = null): void { this.state = state; this.error = error; this.onChange(); }
 
@@ -93,6 +98,7 @@ class LocalDevice {
       this.sim = sim ?? null;
       const s = new DeviceSession(transport, { deviceId: this.spec.deviceId ?? 1 });
       this.session = s;
+      this.proxy.attach(s);
       s.on('snapshot', (snap) => this.forward('snapshot', snap));
       s.on('action', (a) => this.forward('action', a));
       s.on('meters', (m) => this.forward('meters', m));
@@ -128,6 +134,7 @@ export class LocalBackend implements Backend {
   readonly role: Role = 'admin';
   readonly pinRequired = false;
   readonly sandbox = false;
+  readonly urls: string[] = [];
   readonly version = APP_VERSION;
   status: BackendStatus = 'online';
   readonly library = new LocalLibrary();
@@ -182,16 +189,27 @@ export class LocalBackend implements Backend {
   }
 
   private persist(): void {
-    const saved = [...this.map.values()].map((d) => ({ spec: d.spec, label: d.label }));
+    const saved: SavedDevice[] = [...this.map.values()].map((d) => ({
+      spec: d.spec, label: d.label, ...(d.proxy.on ? { proxy: true } : {}), ...(d.proxy.reference ? { reference: d.proxy.reference } : {}),
+    }));
     try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch { /* private mode */ }
   }
 
+  /** The proxy mode keeps its references in the browser's library. */
+  private readonly proxyHost: ProxyHost = {
+    save: async (e) => { const r = await this.library.save(e); return { id: r.id, name: r.name, savedAt: r.savedAt }; },
+    load: async (id) => (await this.library.get(id)).data,
+    persist: () => this.changed(),
+  };
+
   /** Adds a device (or returns the known one), connecting it unless `connect` is false. */
-  private create(spec: SourceSpec, opener: Opener, label?: string, connect = true): LocalDevice {
+  private create(spec: SourceSpec, opener: Opener, label?: string, connect = true, saved: Partial<SavedDevice> = {}): LocalDevice {
     const key = sourceKey(spec);
     const existing = this.map.get(key);
     if (existing) { if (connect) void existing.start(); return existing; }
-    const d = new LocalDevice(spec, opener, this.changed, this.forwarder(key), label);
+    const d = new LocalDevice(spec, opener, this.changed, this.forwarder(key), label, this.proxyHost, saved);
+    d.proxy.onState((state) => { if (this.subs.has(key)) this.em.emit('proxy', { key, state: clone(state) }); });
+    d.proxy.onExternal((change) => { if (this.subs.has(key)) this.em.emit('external', { key, change: clone(change) }); });
     this.map.set(key, d);
     this.levelers.set(key, this.newLeveler(key));
     this.changed();
@@ -223,18 +241,18 @@ export class LocalBackend implements Backend {
 
   /** Lists the remembered devices, not connected: connections are opened from the interface. */
   async start(): Promise<void> {
-    const saved = readJson<{ spec: SourceSpec; label?: string }[]>(SAVED_KEY, []);
+    const saved = readJson<SavedDevice[]>(SAVED_KEY, []);
     const granted = await grantedHidDevices().catch(() => [] as HIDDevice[]);
     const ports = hasWebSerial() ? await navigator.serial.getPorts().catch(() => [] as SerialPort[]) : [];
     for (const s of saved) {
-      if (s.spec.kind === 'demo') this.create(s.spec, this.demoOpener(s.spec), s.label, false);
+      if (s.spec.kind === 'demo') this.create(s.spec, this.demoOpener(s.spec), s.label, false, s);
       else if (s.spec.kind === 'webhid') {
         const dev = granted.find((g) => (g.productName || '') === (s.spec as { name?: string }).name) ?? granted[0];
-        if (dev) this.addHid(dev, s.spec.deviceId, s.label, false);
+        if (dev) this.addHid(dev, s.spec.deviceId, s.label, false, s);
       } else if (s.spec.kind === 'webserial') {
         const spec = s.spec;
         const port = ports.find((p) => serialPortName(p) === spec.name) ?? (ports.length === 1 ? ports[0] : undefined);
-        if (port) this.addSerial(port, spec.baud, spec.deviceId, s.label, false);
+        if (port) this.addSerial(port, spec.baud, spec.deviceId, s.label, false, s);
       }
     }
     if (hasWebHid()) {
@@ -248,16 +266,16 @@ export class LocalBackend implements Backend {
     this.em.emit('status', 'online');
   }
 
-  private addHid(dev: HIDDevice, deviceId?: number, label?: string, connect = true): LocalDevice {
+  private addHid(dev: HIDDevice, deviceId?: number, label?: string, connect = true, saved?: Partial<SavedDevice>): LocalDevice {
     const spec: SourceSpec = { kind: 'webhid', name: dev.productName || 'DSP', deviceId };
     this.hid.set(sourceKey(spec), dev);
-    return this.create(spec, async () => ({ transport: await webHidTransport(dev) }), label, connect);
+    return this.create(spec, async () => ({ transport: await webHidTransport(dev) }), label, connect, saved);
   }
 
-  private addSerial(port: SerialPort, baud = 115200, deviceId?: number, label?: string, connect = true): LocalDevice {
+  private addSerial(port: SerialPort, baud = 115200, deviceId?: number, label?: string, connect = true, saved?: Partial<SavedDevice>): LocalDevice {
     const spec: SourceSpec = { kind: 'webserial', name: serialPortName(port), baud, deviceId };
     this.serial.set(sourceKey(spec), port);
-    return this.create(spec, async () => ({ transport: await webSerialTransport(port, baud) }), label, connect);
+    return this.create(spec, async () => ({ transport: await webSerialTransport(port, baud) }), label, connect, saved);
   }
 
   async requestUsb(deviceId?: number): Promise<DeviceInfo | null> {
@@ -275,11 +293,11 @@ export class LocalBackend implements Backend {
 
   async login(): Promise<Role> { return 'admin'; }
 
-  async subscribe(key: string, debug = false): Promise<{ info: DeviceInfo; snap: SessionSnapshot | null; leveler?: LevelerState | null }> {
+  async subscribe(key: string, debug = false): Promise<{ info: DeviceInfo; snap: SessionSnapshot | null; leveler?: LevelerState | null; proxy?: ProxyState | null }> {
     const d = this.map.get(key);
     if (!d) throw new Error(t('appareil inconnu'));
     this.subs.set(key, debug);
-    return { info: d.info(), snap: d.session ? clone(d.session.snap) : null, leveler: this.levelers.get(key)?.state() ?? null };
+    return { info: d.info(), snap: d.session ? clone(d.session.snap) : null, leveler: this.levelers.get(key)?.state() ?? null, proxy: clone(d.proxy.state()) };
   }
   unsubscribe(key: string): void { this.subs.delete(key); }
 
@@ -315,6 +333,19 @@ export class LocalBackend implements Backend {
       case 'set': return clone(lv.update(clone(value))) as T;
       case 'target': return clone(lv.takeTarget()) as T;
       case 'check': return clone(await lv.checkMeter()) as T;
+      default: throw new Error(t('requête inconnue'));
+    }
+  }
+
+  async proxy<T = ProxyState>(key: string, op: ProxyOp, value?: unknown): Promise<T> {
+    const d = this.map.get(key);
+    if (!d) throw new Error(t('appareil inconnu'));
+    switch (op) {
+      case 'state': return clone(d.proxy.state()) as T;
+      case 'set': return clone(d.proxy.set(value === true)) as T;
+      case 'rescan': return clone(await d.proxy.rescan()) as T;
+      case 'reference': return clone(await d.proxy.takeReference()) as T;
+      case 'restore': return clone(await d.proxy.restore()) as T;
       default: throw new Error(t('requête inconnue'));
     }
   }

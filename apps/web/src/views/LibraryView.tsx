@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import {
-  decodeNative, decodeUnitSystem, encodeNative, MODELS, openFile, presetToNative, unitToNative, type OpenedFile,
+  decodeNative, decodeUnitSystem, encodeNative, MODELS, openFile, presetToNative, PROXY_TAG, unitToNative, type OpenedFile,
 } from '@dsp-studio/protocol';
 import { confirmDialog, errorText, promptDialog, run, toast, useApp, useCanEdit, useDevice } from '../state/store.ts';
 import { Badge, Button, Card, Empty, Segmented, Spinner, TextInput } from '../ui/kit.tsx';
@@ -20,7 +20,10 @@ const kindLabel = (k: LibraryKind): string => (k === 'scene' ? t('Scène') : k =
 function entryToFile(e: LibraryEntry): OpenedFile {
   const f = decodeNative(JSON.stringify(e.data));
   if (f.kind === 'preset') return { kind: 'preset', source: 'native', model: f.model, config: f.config, name: e.name };
-  return { kind: 'unit', source: 'native', model: f.model, unit: { model: f.model, system: f.system ?? decodeUnitSystem([]), presets: f.presets }, live: f.live, name: e.name };
+  return {
+    kind: 'unit', source: 'native', model: f.model, unit: { model: f.model, system: f.system ?? decodeUnitSystem([]), presets: f.presets }, live: f.live, name: e.name,
+    ...(f.system ? {} : { noSystem: true }),
+  };
 }
 
 export function LibraryView(): React.JSX.Element {
@@ -67,7 +70,7 @@ export function LibraryView(): React.JSX.Element {
     if (!f) return;
     try {
       const of = openFile(await fileBytes(f), f.name, config ?? undefined);
-      const data = of.kind === 'preset' ? presetToNative(of.config) : unitToNative(of.unit, of.live, of.name);
+      const data = of.kind === 'preset' ? presetToNative(of.config) : { ...unitToNative(of.unit, of.live, of.name), ...(of.noSystem ? { system: null } : {}) };
       await run(t('Import'), () => lib.save({ kind: of.kind, model: of.model, name: of.name || f.name, data }), t('Ajouté à la bibliothèque'));
       reload();
     } catch (e) { toast(errorText(e), 'error'); }
@@ -171,6 +174,7 @@ function LibraryItem(p: {
           <strong>{e.name}</strong>
           <Badge tone={e.kind === 'scene' ? 'accent' : 'muted'}>{kindLabel(e.kind)}</Badge>
           <Badge>{MODELS[e.model]?.name ?? e.model}</Badge>
+          {e.tags.includes(PROXY_TAG) && <Badge tone="ok" title={t('Ce que contenait le DSP quand le mode proxy l’a pris en charge')}>{t('État trouvé')}</Badge>}
         </div>
         <div className="small muted">{new Date(e.savedAt).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}{e.notes ? ` · ${e.notes}` : ''}</div>
       </div>

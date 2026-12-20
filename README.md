@@ -73,6 +73,15 @@ in French).
   in French](docs/gain-auto-sets-reels.md)). A full-screen DJ screen says when to touch the mixer
   gain and pauses the automatic gain for 5 minutes (scratching, a microphone); the summary of the
   night is kept across restarts, with the count of writes to the DSP’s memory.
+- **Proxy mode** for a DSP that is already installed and set up: t.racks Studio reads everything it
+  holds, its 20 presets included, without changing the sound (the presets are read from its memory,
+  never recalled), keeps that "state found" in the library, takes over the changes made elsewhere
+  (Windows software, another link) and reconnects by itself after a link loss or a restart of the
+  bridge: it controls the DSP for good, automatic gain included. One button puts the state found
+  back.
+- **Phone and tablet companion**: a QR code shown on the computer opens, on a phone or a tablet of
+  the same network, the **Remote** screen (volumes, mutes, presets and automatic gain with big
+  buttons) or the full app.
 - Runs on a Raspberry Pi wired to the venue network.
 
 ![The overview: levels, volumes, mutes and active processing of every channel, with the compressor and limiter at work](docs/screenshots/en/overview.png)
@@ -109,6 +118,11 @@ them and disconnect from them on that screen.
 | **Ethernet** | searches the network, or takes the IP address of the DSP (192.168.1.101 out of the box) |
 | **USB** | a DSP plugged into the computer that runs the bridge |
 | **RS&#8209;232 / RS&#8209;485** | through a serial adapter (`COM3` on Windows, `/dev/ttyUSB0` on Linux); DSPs sharing an RS-485 bus are told apart by their ID |
+
+For a DSP that is already set up and in use, leave the **Proxy mode** box ticked when you add it:
+t.racks Studio takes its settings over as they are, without sending it anything, and the **Proxy
+mode** page shows what it found. The QR code button of the top bar opens t.racks Studio on a phone
+or a tablet.
 
 ### Options
 
@@ -198,7 +212,7 @@ npm test                      # unit tests: protocol, firmware conformance, brid
 npm run typecheck
 npm run dev:bridge            # a bridge with its own data (.dev/), then in another terminal:
 npm run dev                   # the interface with hot reload, on http://localhost:5173
-node apps/web/e2e/flows.cjs   # 41 end-to-end checks in a browser (Playwright, bridge running)
+node apps/web/e2e/flows.cjs   # 48 end-to-end checks in a browser (Playwright, bridge running)
 ```
 
 | Folder | |

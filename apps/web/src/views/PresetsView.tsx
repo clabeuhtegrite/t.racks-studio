@@ -159,17 +159,41 @@ function SaveMenu({ config }: { config: DeviceConfig | null }): React.JSX.Elemen
   );
 }
 
-function UnitCard({ mirror, canEdit, onOpened }: { mirror: DeviceMirror; canEdit: boolean; onOpened: (f: OpenedFile) => void }): React.JSX.Element {
-  const [unit, setUnit] = useState<UnitFile | null>(null);
-  const model = mirror.model;
-  const backup = async (): Promise<void> => {
+/** Resolves once the background read of the device (DeviceSession.scan) is over. */
+function scanOver(mirror: DeviceMirror, maxMs = 180_000): Promise<void> {
+  return new Promise((resolve) => {
+    const end = Date.now() + maxMs;
+    const tick = (): void => {
+      if (mirror.snap?.scan?.state !== 'reading' || Date.now() > end) resolve();
+      else setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+
+/**
+ * The whole device (20 memories and system settings), as the editor's unit backup. Read from the
+ * device's memory without a sound change when this firmware allows it; otherwise every memory is
+ * recalled in turn, as the Windows editor does, after a warning.
+ */
+export async function readUnit(mirror: DeviceMirror): Promise<UnitFile | undefined> {
+  if (mirror.snap?.scan?.state === 'reading') await run(t('Lecture de l’appareil'), () => scanOver(mirror));
+  if (mirror.snap?.scan?.state !== 'done') {
     const ok = await confirmDialog({
       title: t('Sauvegarder tout l’appareil'),
       message: t('Pour lire les 20 mémoires, l’appareil les rappelle une à une (comme le logiciel Windows) : le son change pendant la lecture, puis le preset en cours est rappelé. Coupez les amplis ou faites-le hors spectacle.'),
       ok: t('Lancer la sauvegarde'),
     });
-    if (!ok) return;
-    const u = await run(t('Lecture des 20 presets'), () => mirror.call<UnitFile>('downloadUnit'));
+    if (!ok) return undefined;
+  }
+  return run(t('Lecture des 20 presets'), () => mirror.call<UnitFile>('downloadUnit'));
+}
+
+function UnitCard({ mirror, canEdit, onOpened }: { mirror: DeviceMirror; canEdit: boolean; onOpened: (f: OpenedFile) => void }): React.JSX.Element {
+  const [unit, setUnit] = useState<UnitFile | null>(null);
+  const model = mirror.model;
+  const backup = async (): Promise<void> => {
+    const u = await readUnit(mirror);
     if (u) { setUnit(u); toast(t('Appareil lu : choisissez le format du fichier'), 'ok'); }
   };
   const restore = async (): Promise<void> => {
@@ -283,16 +307,18 @@ export function OpenedDialog({ file, mirror, onClose, inLibrary }: { file: Opene
         <div className="choice-item">
           <strong>{t('Restaurer tout l’appareil')}</strong>
           <span className="small muted">{t('Comme le logiciel Windows : les 20 mémoires sont d’abord remises à zéro, puis celles du fichier sont écrites. Le son en cours n’est pas modifié.')}</span>
-          <label className="check">
-            <input type="checkbox" checked={restoreSystem} onChange={(e) => setRestoreSystem(e.target.checked)} />
-            <span>{file.unit.system.locked ? t('Restaurer aussi le verrouillage et le compteur PTS du fichier (le fichier contient un appareil verrouillé !)') : t('Restaurer aussi le verrouillage et le compteur PTS du fichier')}</span>
-          </label>
-          {restoreSystem && <Note tone="warn">{tx('Le mot de passe de verrouillage du fichier ({0}) et le réglage PTS seront appliqués. L’ID de l’appareil n’est jamais modifié.', file.unit.system.lockPassword)}</Note>}
+          {!file.noSystem && (
+            <label className="check">
+              <input type="checkbox" checked={restoreSystem} onChange={(e) => setRestoreSystem(e.target.checked)} />
+              <span>{file.unit.system.locked ? t('Restaurer aussi le verrouillage et le compteur PTS du fichier (le fichier contient un appareil verrouillé !)') : t('Restaurer aussi le verrouillage et le compteur PTS du fichier')}</span>
+            </label>
+          )}
+          {restoreSystem && !file.noSystem && <Note tone="warn">{tx('Le mot de passe de verrouillage du fichier ({0}) et le réglage PTS seront appliqués. L’ID de l’appareil n’est jamais modifié.', file.unit.system.lockPassword)}</Note>}
           <div className="row end">
             <Button kind="danger" onClick={async () => {
               if (!await confirmDialog({ title: t('Restaurer l’appareil'), message: t('Toutes les mémoires utilisateur seront remplacées par celles du fichier. Continuer ?'), ok: t('Restaurer'), danger: true })) return;
               onClose();
-              await run(t('Restauration de l’appareil'), () => mirror.call('uploadUnit', file.unit, { restoreSystem }), t('Appareil restauré'));
+              await run(t('Restauration de l’appareil'), () => mirror.call('uploadUnit', file.unit, { restoreSystem: restoreSystem && !file.noSystem }), t('Appareil restauré'));
             }}>{t('Restaurer tout')}</Button>
           </div>
         </div>

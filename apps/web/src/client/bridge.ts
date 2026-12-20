@@ -1,7 +1,7 @@
 // Backend over the t.racks Studio bridge (WebSocket /ws). Reconnects by itself and restores the
 // subscriptions, so a phone that sleeps or changes Wi-Fi simply picks up where it was.
 
-import type { Action, DeviceInfo, FoundModule, LevelerState, Role, SessionSnapshot, SourceSpec } from '@dsp-studio/protocol';
+import type { Action, DeviceInfo, ExternalChange, FoundModule, LevelerState, ProxyOp, ProxyState, Role, SessionSnapshot, SourceSpec } from '@dsp-studio/protocol';
 import { Emitter, type Backend, type BackendEvents, type BackendStatus, type LevelerOp, type LibraryApi, type LibraryDraft, type LibraryEntry, type LibrarySummary, type PortsInfo } from './types.ts';
 import { t } from '../i18n.tsx';
 
@@ -28,6 +28,7 @@ export class BridgeBackend implements Backend {
   version = '';
   status: BackendStatus = 'connecting';
   devices: DeviceInfo[] = [];
+  urls: string[] = [];
   readonly features = { discover: true, ports: true, probe: true, webhid: false, webserial: false, demo: true };
   readonly library: LibraryApi;
   private ws: WebSocket | null = null;
@@ -98,7 +99,7 @@ export class BridgeBackend implements Backend {
     this.clientId = Number(m.id);
     this.version = String(m.version ?? '');
     this.pinRequired = !!m.pinRequired;
-    type Hello = { role: Role; devices: DeviceInfo[]; sandbox?: boolean };
+    type Hello = { role: Role; devices: DeviceInfo[]; sandbox?: boolean; urls?: string[] };
     let h: Hello;
     try {
       h = await this.req<Hello>({ t: 'hello', pin: this.pin || undefined, name: this.name });
@@ -110,6 +111,7 @@ export class BridgeBackend implements Backend {
     this.role = h.role;
     this.devices = h.devices;
     this.sandbox = !!h.sandbox;
+    this.urls = Array.isArray(h.urls) ? h.urls.filter((u): u is string => typeof u === 'string') : [];
     this.retryMs = 800;
     this.em.emit('devices', this.devices);
     this.setStatus('online');
@@ -134,6 +136,8 @@ export class BridgeBackend implements Backend {
       case 'meters': this.em.emit('meters', { key: String(m.key), db: m.db as number[], status: Number(m.status) }); return;
       case 'frame': this.em.emit('frame', { key: String(m.key), dir: m.dir as 'tx' | 'rx', hex: String(m.hex), at: Number(m.at) }); return;
       case 'leveler': this.em.emit('leveler', { key: String(m.key), state: m.state as LevelerState }); return;
+      case 'proxy': this.em.emit('proxy', { key: String(m.key), state: m.state as ProxyState }); return;
+      case 'external': this.em.emit('external', { key: String(m.key), change: m.change as ExternalChange }); return;
     }
   }
 
@@ -156,7 +160,7 @@ export class BridgeBackend implements Backend {
     return h.role;
   }
 
-  async subscribe(key: string, debug = false): Promise<{ info: DeviceInfo; snap: SessionSnapshot | null; leveler?: LevelerState | null }> {
+  async subscribe(key: string, debug = false): Promise<{ info: DeviceInfo; snap: SessionSnapshot | null; leveler?: LevelerState | null; proxy?: ProxyState | null }> {
     this.subs.set(key, debug);
     return this.req({ t: 'subscribe', key, debug });
   }
@@ -171,7 +175,11 @@ export class BridgeBackend implements Backend {
   leveler<T = unknown>(key: string, op: LevelerOp, value?: unknown): Promise<T> {
     return this.req<T>({ t: 'leveler', key, op, value }, op === 'check' ? 30000 : 20000);
   }
-  addDevice(spec: SourceSpec, label?: string): Promise<DeviceInfo> { return this.req({ t: 'add', spec, label }); }
+  proxy<T = ProxyState>(key: string, op: ProxyOp, value?: unknown): Promise<T> {
+    // going back rewrites presets: minutes on a slow link
+    return this.req<T>({ t: 'proxy', key, op, value }, op === 'state' || op === 'set' ? 20000 : 240000);
+  }
+  addDevice(spec: SourceSpec, label?: string, opts: { proxy?: boolean } = {}): Promise<DeviceInfo> { return this.req({ t: 'add', spec, label, proxy: opts.proxy === true }); }
   async removeDevice(key: string): Promise<void> { await this.req({ t: 'remove', key }); }
   async renameDevice(key: string, label: string): Promise<void> { await this.req({ t: 'rename', key, label }); }
   async connectDevice(key: string): Promise<void> { await this.req({ t: 'connect', key }); }

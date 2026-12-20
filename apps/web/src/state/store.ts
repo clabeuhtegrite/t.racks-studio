@@ -10,6 +10,7 @@ import type { Backend, BackendStatus } from '../client/types.ts';
 import { pickLang, setLang, type Lang } from '@dsp-studio/i18n';
 import { t, tm } from '../i18n.tsx';
 import { stateLabel } from '../ui/format.ts';
+import { externalText } from './proxy.ts';
 
 export interface Prefs {
   theme: 'auto' | 'dark' | 'light';
@@ -186,6 +187,12 @@ function attach(b: Backend, mode: 'bridge' | 'local'): void {
       const pick = list.find((d) => d.key === s.prefs.lastDevice) ?? list.find((d) => d.state === 'online') ?? list[0];
       selectDevice(pick.key);
     }
+  });
+  // a change made on a DSP by someone else (another editor on its other link...): said on the screens
+  b.on('external', (e) => {
+    const d = getState().devices.find((x) => x.key === e.key);
+    const text = t('Changé ailleurs sur {0} : {1}', d?.label ?? e.key, externalText(e.change));
+    if (e.key === getState().current) toast(text, 'warn', 6000); else logLine(text, 'warn');
   });
   setState({ backend: b, mode, status: b.status, role: b.role, devices: localized(b.devices), pinRequired: b.pinRequired, sandbox: b.sandbox });
 }

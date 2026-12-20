@@ -29,6 +29,8 @@ export interface DeviceInfo {
   error: string | null;
   model: ModelId | null;
   presetName: string;
+  /** proxy mode on (relay of an installed DSP, see proxy.ts) */
+  proxy?: boolean;
 }
 
 /** An Ethernet module found on the network; `port` only when it is not the usual 9761 (emulators). */

@@ -15,6 +15,7 @@ import { discover, probeIds } from './discovery.ts';
 import { Hub } from './hub.ts';
 import type { Levelers } from './leveler.ts';
 import { Library } from './library.ts';
+import { lanUrls } from './net.ts';
 import { listSerial, listUsb, serialTransport, tcpTransport, usbTransport } from './transports.ts';
 
 export const BRIDGE_VERSION = '0.1.0';
@@ -138,6 +139,8 @@ export function startServer(o: ServerOptions): Promise<http.Server | https.Serve
   o.hub.on('meters', (key: string, m: { db: number[]; status: number }) => toSubs(key, { t: 'meters', key, db: m.db.map((v) => Math.round(v * 10) / 10), status: m.status }));
   o.hub.on('frame', (key: string, f: { dir: string; hex: string; t: number }) => toSubs(key, { t: 'frame', key, dir: f.dir, hex: f.hex, at: f.t }, (c) => c.debug.has(key)));
   o.levelers?.on('state', (key: string, state: unknown) => toSubs(key, { t: 'leveler', key, state }));
+  o.hub.on('proxy', (key: string, state: unknown) => toSubs(key, { t: 'proxy', key, state }));
+  o.hub.on('external', (key: string, change: unknown) => toSubs(key, { t: 'external', key, change }));
   o.hub.on('devices', (list) => {
     for (const c of clients.values()) send(c, { t: 'devices', list });
     o.onDevicesChanged?.();
@@ -226,13 +229,19 @@ export function startServer(o: ServerOptions): Promise<http.Server | https.Serve
       case 'hello':
         checkPin(c, c.ip, m.pin);
         c.name = String(m.name ?? '').slice(0, 40);
-        return { version: BRIDGE_VERSION, role: c.role, devices: o.hub.list(), pinRequired: !!(o.pins?.admin || o.pins?.operator), sandbox: !!sb };
+        // `urls`: where the other screens of the network open the app (QR code); none on a demo instance
+        return {
+          version: BRIDGE_VERSION, role: c.role, devices: o.hub.list(), pinRequired: !!(o.pins?.admin || o.pins?.operator), sandbox: !!sb,
+          urls: sb ? [] : lanUrls(o.port, o.host, !!o.tls, false),
+        };
       case 'devices': return o.hub.list();
       case 'add': {
         needAdmin(c);
         const spec = validateSource(m.spec);
         sandboxed(spec, 'add');
         const d = o.hub.add(spec, typeof m.label === 'string' ? m.label.slice(0, 60) : undefined);
+        // proxy mode asked for a real DSP (not on a demo instance)
+        if (m.proxy === true && !sb && spec.kind !== 'demo' && !d.proxy.on) d.proxy.set(true);
         return d.info();
       }
       case 'remove': needAdmin(c); await o.hub.remove(String(m.key)); return true;
@@ -249,7 +258,7 @@ export function startServer(o: ServerOptions): Promise<http.Server | https.Serve
         const d = deviceOf(key);
         c.subs.add(key);
         if (m.debug) c.debug.add(key); else c.debug.delete(key);
-        return { info: d.info(), snap: d.snapshot(), leveler: o.levelers?.find(key)?.state() ?? null };
+        return { info: d.info(), snap: d.snapshot(), leveler: o.levelers?.find(key)?.state() ?? null, proxy: d.proxy.state() };
       }
       case 'unsubscribe': c.subs.delete(String(m.key)); c.debug.delete(String(m.key)); return true;
       case 'action': {
@@ -282,6 +291,25 @@ export function startServer(o: ServerOptions): Promise<http.Server | https.Serve
           case 'set': needAdmin(c); return lv.update(m.value);
           case 'target': needAdmin(c); return lv.takeTarget();
           case 'check': needAdmin(c); return await lv.checkMeter();
+          default: throw new Error('requête inconnue');
+        }
+      }
+      case 'proxy': {
+        // proxy mode: anyone sees it, an operator reads the device again, the admin sets it up and goes back
+        const d = deviceOf(m.key);
+        switch (m.op) {
+          case 'state': return d.proxy.state();
+          case 'set':
+            needAdmin(c);
+            if (sb && m.value === true) throw new Error('instance de démonstration : mode proxy indisponible');
+            return d.proxy.set(m.value === true);
+          case 'rescan': needOperator(c); return await d.proxy.rescan();
+          case 'reference': {
+            needAdmin(c);
+            if (sb && (await o.library.list()).length >= sb.maxLibrary) throw new Error('bibliothèque pleine sur cette instance de démonstration');
+            return await d.proxy.takeReference();
+          }
+          case 'restore': needAdmin(c); return await d.proxy.restore();
           default: throw new Error('requête inconnue');
         }
       }
