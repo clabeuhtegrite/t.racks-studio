@@ -13,7 +13,7 @@
   "dependencies": {
     "@dsp-studio/i18n": "0.1.0",
     "@dsp-studio/protocol": "0.1.0",
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   },
   "optionalDependencies": {
     "node-hid": "^3.1.0",
