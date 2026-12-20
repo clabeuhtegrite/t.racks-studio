@@ -282,8 +282,8 @@ export function Empty(p: { icon?: IconName; title: string; children?: ReactNode 
   );
 }
 
-export function Badge(p: { children: ReactNode; tone?: 'ok' | 'warn' | 'error' | 'muted' | 'accent'; title?: string }): React.JSX.Element {
-  return <span className={`badge badge-${p.tone ?? 'muted'}`} title={p.title}>{p.children}</span>;
+export function Badge(p: { children: ReactNode; tone?: 'ok' | 'warn' | 'error' | 'muted' | 'accent'; title?: string; className?: string }): React.JSX.Element {
+  return <span className={`badge badge-${p.tone ?? 'muted'}${p.className ? ` ${p.className}` : ''}`} title={p.title}>{p.children}</span>;
 }
 
 export function Note(p: { children: ReactNode; tone?: 'info' | 'warn' | 'danger' }): React.JSX.Element {

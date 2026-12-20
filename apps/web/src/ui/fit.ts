@@ -45,6 +45,12 @@ export function sidesOf(el: Element): number {
   return ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((s, k) => s + (Number.parseFloat(cs[k as 'paddingLeft']) || 0), 0);
 }
 
+/** data-fit of a box at step n of its shorter forms: the words "1 2 … n", so that the CSS of a step
+ *  (`[data-fit~="k"]`) applies at every step above it. */
+export function fitSteps(n: number): string {
+  return Array.from({ length: n }, (_, i) => i + 1).join(' ');
+}
+
 /**
  * Picks a form for each text: `pick(box)` gets the box being watched and returns the index of the form of each text
  * (0 = longest). Runs again whenever the box (or the element `watch` gives) changes size or the texts change, before
