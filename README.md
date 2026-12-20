@@ -198,7 +198,7 @@ npm test                      # unit tests: protocol, firmware conformance, brid
 npm run typecheck
 npm run dev:bridge            # a bridge with its own data (.dev/), then in another terminal:
 npm run dev                   # the interface with hot reload, on http://localhost:5173
-node apps/web/e2e/flows.cjs   # 39 end-to-end checks in a browser (Playwright, bridge running)
+node apps/web/e2e/flows.cjs   # 41 end-to-end checks in a browser (Playwright, bridge running)
 ```
 
 | Folder | |

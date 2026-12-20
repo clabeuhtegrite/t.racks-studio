@@ -1,5 +1,5 @@
 // Parcours de bout en bout dans un vrai navigateur : deux écrans (ordinateur et téléphone) sur le
-// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 39 vérifications
+// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 41 vérifications
 // (connexion et déconnexion, synchronisation, annuler / rétablir, égaliseur, noms, liaisons,
 // presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
 // gain automatique, sa pause et l'écran DJ, marge avant le limiteur, pages d'ordinateur sans
@@ -298,6 +298,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   await wait(1200);
   await thr.click(); await thr.fill('20'); await thr.press('Enter');
   await wait(600);
+
+  // 18. crossover assistant: a way left without outputs (Out2 moved from the treble to the bass) is still drawn
+  await A.evaluate(() => { location.hash = '#/outils/filtrage'; });
+  await wait(1200);
+  const way = (name) => A.locator('.way').filter({ hasText: name });
+  const applyXo = A.getByRole('button', { name: 'Appliquer aux sorties' });
+  await way('Grave').locator('.pick', { hasText: 'Out2' }).click();
+  await wait(400);
+  ok('assistant de filtrage : une voie sans sortie reste affichée, « Appliquer » attend', (await A.locator('.xo-outs').count()) === 1 && await applyXo.isDisabled());
+  await way('Aigu').locator('.pick', { hasText: 'Out3' }).click();
+  await wait(400);
+  ok('assistant de filtrage : chaque voie a sa sortie, « Appliquer » revient', await applyXo.isEnabled());
 
   // 14. on the computer each page fits the screen: nothing to scroll, down or sideways
   const scrolls = [];

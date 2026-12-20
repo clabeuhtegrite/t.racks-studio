@@ -90,7 +90,9 @@ function CrossoverAssistant(): React.JSX.Element {
   const curves: GraphCurve[] = [];
   const sum = freqs.map(() => ({ re: 0, im: 0 }));
   used.forEach((outs, w) => {
-    const { hpf, lpf } = plan(w, outs[0]);
+    // a way left without outputs (its last one moved to another way) is drawn all the same: the
+    // filters it would bypass take Out1's frequency, which a bypassed filter does not use
+    const { hpf, lpf } = plan(w, outs[0] ?? 0);
     const r = channelResponse({ peq: [], peqBypass: true, hpf, lpf, invert: invert[w] }, freqs);
     curves.push({ id: `w${w}`, color: WAY_COLORS[w], values: r.mag, width: 2 });
     r.mag.forEach((db, i) => {
