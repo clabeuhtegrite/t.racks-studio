@@ -80,8 +80,9 @@ export function LevelEditor({ cfg, ch, mirror, disabled, canOperate }: EdProps &
   const m = MODELS[cfg.model];
   return (
     <Card title={t('Niveau, polarité et délai')} className="card-level" actions={<>
-      <Toggle small on={c.mute} tone="red" onChange={(on) => mirror.apply({ t: 'mute', ch, on })} disabled={!canOperate} icon="mute">{t('Mute')}</Toggle>
-      <Toggle small on={!!c.phase} tone="amber" onChange={(inv) => mirror.apply({ t: 'phase', ch, inv })} disabled={disabled} icon="phase">{c.phase ? t('Polarité inversée') : t('Polarité normale')}</Toggle>
+      {/* the titles are the tooltips of these toggles where a narrow screen keeps only their icons */}
+      <Toggle small on={c.mute} tone="red" onChange={(on) => mirror.apply({ t: 'mute', ch, on })} disabled={!canOperate} icon="mute" title={t('Mute')}>{t('Mute')}</Toggle>
+      <Toggle small on={!!c.phase} tone="amber" onChange={(inv) => mirror.apply({ t: 'phase', ch, inv })} disabled={disabled} icon="phase" title={c.phase ? t('Polarité inversée') : t('Polarité normale')}>{c.phase ? t('Polarité inversée') : t('Polarité normale')}</Toggle>
     </>}>
       <div className="level">
         <Meter db={meters?.db[ch]} zones={meterZones(cfg.model, ch)} vertical={false} dyn={ch >= m.inputs ? dyn.comp || dyn.limit : undefined} label={t('Niveau {0}', labelOf(cfg, ch))} marks={thresholdMarks(cfg, ch)} />

@@ -29,6 +29,11 @@ export interface SliderProps {
   ticks?: number[];
 }
 
+/** A horizontal slider keeps its round thumb inside its box, like a native range input: the track
+ *  and the values run between two insets of half a thumb (styles.css: .sl-h .sl-track), so that
+ *  at either end the thumb never covers the label or the value box beside the slider. */
+const INSET = 9;
+
 export function Slider(p: SliderProps): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; start: number; startV: number; v: number; moved: boolean } | null>(null);
@@ -55,11 +60,11 @@ export function Slider(p: SliderProps): React.JSX.Element {
 
   const length = (): number => {
     const r = ref.current?.getBoundingClientRect();
-    return r ? (vertical ? r.height : r.width) : 200;
+    return r ? (vertical ? r.height : Math.max(1, r.width - 2 * INSET)) : 200;
   };
   const at = (e: PointerEvent): number => {
     const r = ref.current!.getBoundingClientRect();
-    const f = vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+    const f = vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left - INSET) / Math.max(1, r.width - 2 * INSET);
     return min + Math.min(1, Math.max(0, f)) * span;
   };
 
@@ -117,7 +122,7 @@ export function Slider(p: SliderProps): React.JSX.Element {
 
   const lo = Math.min(pos, originPos), hi = Math.max(pos, originPos);
   const fill: CSSProperties = vertical ? { bottom: `${lo * 100}%`, height: `${(hi - lo) * 100}%` } : { left: `${lo * 100}%`, width: `${(hi - lo) * 100}%` };
-  const thumb: CSSProperties = vertical ? { bottom: `${pos * 100}%` } : { left: `${pos * 100}%` };
+  const thumb: CSSProperties = vertical ? { bottom: `${pos * 100}%` } : { left: `calc(${INSET}px + (100% - ${2 * INSET}px) * ${pos.toFixed(5)})` };
   return (
     <div
       ref={ref}
