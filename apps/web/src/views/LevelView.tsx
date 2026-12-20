@@ -10,7 +10,7 @@ import {
 import type { DeviceMirror } from '../client/mirror.ts';
 import { confirmDialog, toast, useApp, useDevice } from '../state/store.ts';
 import {
-  adviceOf, fmtDuration, levelerRequest, statusText, statusTone, useLeveler, useLevelerHistory, useLiveLevel, type Advice,
+  adviceOf, fmtDuration, fmtDurationShort, levelerRequest, statusText, statusTone, useLeveler, useLevelerHistory, useLiveLevel, type Advice,
 } from '../state/leveler.ts';
 import { go } from '../state/route.ts';
 import { Badge, Button, Card, Empty, FitText, HintIcon, Note, ParamRow, Segmented, Spinner, Toggle } from '../ui/kit.tsx';
@@ -194,10 +194,13 @@ function AutoCard(p: {
     if (r) toast(t('Niveau cible : {0}', `${fmtNumber(r.settings.target)} dBFS`), 'ok');
   };
   return (
-    <Card title={t('Gain automatique')} className="lv-auto" subtitle={t('Corrige par pas de {0} dB, sans jamais dépasser les limites choisies.', fmtNumber(LEVELER_STEP_DB))}>
+    <Card
+      title={<FitText row=".card-head" forms={[t('Gain automatique'), t('Gain auto')]} />} className="lv-auto"
+      subtitle={t('Corrige par pas de {0} dB, sans jamais dépasser les limites choisies.', fmtNumber(LEVELER_STEP_DB))}
+    >
       <div className="row wrap">
         <Toggle on={settings.enabled} disabled={!operate} onChange={(v) => { void levelerRequest(mirror, 'enable', v); }} icon="wave">
-          {settings.enabled ? t('Gain automatique activé') : t('Gain automatique désactivé')}
+          <FitText row=".row" forms={settings.enabled ? [t('Gain automatique activé'), t('Activé')] : [t('Gain automatique désactivé'), t('Désactivé')]} />
         </Toggle>
       </div>
       {local && <Note>{t('Mode navigateur : le gain automatique ne tourne que tant que cette page reste ouverte. Avec le pont (Raspberry Pi), il tourne sans écran.')}</Note>}
@@ -246,19 +249,28 @@ function AutoCard(p: {
 }
 
 const percent = (part: number, whole: number): string => fmtPercent(whole ? (100 * part) / whole : 0);
+/** "1 h 08 min", then "1 h 08" where a tile of the summary lacks room */
+const durationForms = (ms: number): string[] => [fmtDuration(ms), fmtDurationShort(ms)];
 
 function NightFigures({ sum }: { sum: NightSummary }): React.JSX.Element {
   const judged = sum.inZone + sum.low + sum.high;
   return (
     <dl className="lv-figures lv-six">
-      <div><dt>{t('Musique')}</dt><dd>{fmtDuration(sum.music)}</dd></div>
+      <div><dt>{t('Musique')}</dt><dd><FitText forms={durationForms(sum.music)} /></dd></div>
       <div title={t('Trop faible : {0} · trop fort : {1}', percent(sum.low, judged), percent(sum.high, judged))}>
         <dt>{t('Dans la zone')}</dt><dd>{judged ? percent(sum.inZone, judged) : '—'}</dd>
       </div>
       <div><dt>{t('Corrections')}</dt><dd>{sum.steps.toLocaleString(locale())}</dd></div>
-      <div><dt><FitText forms={[t('Plage de correction'), t('Plage')]} /></dt><dd>{`${fmtSigned(sum.minCorrection)} / ${fmtSigned(sum.maxCorrection)} dB`}</dd></div>
-      <div><dt>{t('Saturation')}</dt><dd>{sum.clip ? fmtDuration(sum.clip) : t('aucune')}</dd></div>
-      <div><dt>{t('Limiteurs')}</dt><dd>{sum.limit ? fmtDuration(sum.limit) : t('jamais')}</dd></div>
+      <div>
+        <dt><FitText forms={[t('Plage de correction'), t('Plage')]} /></dt>
+        {/* a narrow tile drops the unit, then the tenths (the tooltip keeps the whole range) */}
+        <dd><FitText forms={[
+          `${fmtSigned(sum.minCorrection)} / ${fmtSigned(sum.maxCorrection)} dB`, `${fmtSigned(sum.minCorrection)} / ${fmtSigned(sum.maxCorrection)}`,
+          `${fmtSigned(sum.minCorrection, 0)} / ${fmtSigned(sum.maxCorrection, 0)}`,
+        ]} /></dd>
+      </div>
+      <div><dt>{t('Saturation')}</dt><dd>{sum.clip ? <FitText forms={durationForms(sum.clip)} /> : t('aucune')}</dd></div>
+      <div><dt>{t('Limiteurs')}</dt><dd>{sum.limit ? <FitText forms={durationForms(sum.limit)} /> : t('jamais')}</dd></div>
     </dl>
   );
 }
@@ -341,7 +353,10 @@ function AdvancedCard(p: {
       <WritesField st={st} />
       <div className="field">
         <div className="field-label-row">
-          <span className="field-label">{t('Vumètres des entrées')}<HintIcon text={t('Le gain automatique doit savoir si les vumètres du DSP mesurent avant ou après le gain d’entrée. La vérification le trouve toute seule.')} size={13} /></span>
+          <span className="field-label">
+            <FitText row=".field-label-row" forms={[t('Vumètres des entrées'), t('Vumètres')]} />
+            <HintIcon text={t('Le gain automatique doit savoir si les vumètres du DSP mesurent avant ou après le gain d’entrée. La vérification le trouve toute seule.')} size={13} />
+          </span>
           <Button small icon="refresh" disabled={!admin || st.status === 'offline' || st.status === 'checking'} onClick={() => { void check(); }}>{t('Vérifier')}</Button>
         </div>
         <Segmented<MeterPosition>
@@ -362,14 +377,15 @@ const MEMORY_WRITES = 1_000_000;
 function WritesField({ st }: { st: LevelerState }): React.JSX.Element {
   const { steps, since } = st.totals;
   const share = (100 * steps) / MEMORY_WRITES;
-  const date = since === null ? null : new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', year: 'numeric' }).format(since);
+  const date = (month: 'long' | 'short'): string => (since === null ? '' : new Intl.DateTimeFormat(locale(), { day: 'numeric', month, year: 'numeric' }).format(since));
   const hint = t('Chaque pas du gain automatique écrit une fois le gain de chaque entrée suivie. Une mémoire de ce type tient en général au moins un million d’écritures : {0} utilisés.', fmtPercent(share, share < 1 ? 2 : 1));
   return (
     <div className="field lv-writes">
       <span className="field-label">{t('Écritures dans la mémoire du DSP')}<HintIcon text={hint} size={13} /></span>
+      {/* one line: the date in short, then only in the tooltip, where the line lacks room */}
       <p className="lv-total">
         <b>{tn(steps, '{1} écriture', '{1} écritures', steps.toLocaleString(locale()))}</b>
-        {date && <span className="muted"> · {t('depuis le {0}', date)}</span>}
+        {since !== null && <FitText className="muted" forms={[`· ${t('depuis le {0}', date('long'))}`, `· ${t('depuis le {0}', date('short'))}`, '']} />}
       </p>
       <span className="field-hint">{hint}</span>
     </div>

@@ -1,11 +1,11 @@
 // Small UI building blocks shared by every screen.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import type { Param } from './format.ts';
 import { Slider } from './Slider.tsx';
 import { t } from '../i18n.tsx';
-import { fitting, textWidth, useFit } from './fit.ts';
+import { fitting, roomInRow, textWidth, useFit } from './fit.ts';
 
 export function Button(p: {
   children?: ReactNode; onClick?: () => void; icon?: IconName; kind?: 'primary' | 'ghost' | 'danger' | 'plain';
@@ -95,10 +95,23 @@ export function Select<T extends string | number>(p: { value: T; options: { valu
  * A text kept on one line: the longest of its forms (longest first) that fits the width its box is given. The box
  * must take its width from the layout, never from its text (a block, a grid cell, a flex item that grows from 0),
  * or it would never find room again for a longer form. The full text is the tooltip while a shorter form shows.
+ * With `row` (the selector of a flex row around it, a card head for instance), the box keeps the width of its text
+ * and the room is what that row leaves on one line of the width of its parent (see roomInRow).
+ * With `wrap`, the box never gets narrower than its shortest form: in a flex row that may wrap, it then goes to the
+ * next line rather than be cut.
  */
-export function FitText({ forms, className, title }: { forms: string[]; className?: string; title?: string }): React.JSX.Element {
+export function FitText({ forms, className, title, row, wrap }: { forms: string[]; className?: string; title?: string; row?: string; wrap?: boolean }): React.JSX.Element {
   const ref = useRef<HTMLSpanElement>(null);
-  const [at = 0] = useFit(ref, [forms], (box, texts) => fitting(box, texts, box.clientWidth, 0));
+  const rowOf = (box: HTMLElement): HTMLElement | null => (row ? box.closest<HTMLElement>(row) : null);
+  const [at = 0] = useFit(ref, [forms], (box, texts) => {
+    const r = rowOf(box);
+    return fitting(box, texts, r ? roomInRow(box, r) : box.clientWidth, 0);
+  }, (box) => rowOf(box)?.parentElement ?? null);
+  const shortest = forms[forms.length - 1] ?? '';
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (box) box.style.minWidth = wrap ? `min(100%, ${Math.ceil(textWidth(box, shortest))}px)` : '';
+  }, [wrap, shortest]);
   const shown = forms[Math.min(at, forms.length - 1)] ?? '';
   return <span ref={ref} className={`fit ${className ?? ''}`} title={title ?? (shown === forms[0] ? undefined : forms[0])}>{shown}</span>;
 }

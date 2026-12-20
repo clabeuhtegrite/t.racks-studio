@@ -21,6 +21,8 @@ const EXTRA = [
   'niveau cible invalide', 'tolérance invalide', 'correction maximale invalide', 'nombre de corrections invalide',
   // names of the emulated DSPs of a demo instance (deploy/demo/demo.ts)
   'DSP {0} émulé',
+  // a duration without the unit of its minutes (apps/web/src/state/leveler.ts): no word, written otherwise elsewhere
+  '{0} h {1}',
 ];
 const IGNORE = new Set(['dropped']);
 

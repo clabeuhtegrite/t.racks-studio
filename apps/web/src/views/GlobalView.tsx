@@ -15,7 +15,7 @@ import { Badge, Button, Card, Empty, FitText, Toggle } from '../ui/kit.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { thresholdMarks } from '../editors/editors.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { fmtDb, fmtIsoHz, fmtSigned, P, presetLabel, stateLabel } from '../ui/format.ts';
+import { fmtDb, fmtIsoHz, fmtNumber, fmtSigned, P, presetLabel, stateLabel } from '../ui/format.ts';
 import { statusText, statusTone, useLeveler } from '../state/leveler.ts';
 import '../ui/level.css';
 import { channelBlocks, chan, colorOf, labelOf, linkMates, responseOf } from '../ui/channels.tsx';
@@ -281,7 +281,8 @@ function LiveLevel({ mirror, ch, output, label }: { mirror: DeviceMirror; ch: nu
     <>
       <div className="gv-level">
         <Meter db={db} zones={meterZones(cfg.model, ch)} dyn={output ? !!dyn && (dyn.comp || dyn.limit) : undefined} vertical={false} compact label={t('Niveau {0}', label)} marks={marks} />
-        <span className="gv-db">{db === undefined || db <= -60 ? '—' : `${Math.round(db)} dB`}</span>
+        {/* a narrow tile drops the unit, so that the bar keeps its room */}
+        <span className="gv-db">{db === undefined || db <= -60 ? '—' : <>{fmtNumber(Math.round(db), 0)}<span className="gv-db-unit"> dB</span></>}</span>
       </div>
       {o && room && uses && (uses.comp || uses.limit) && (
         <div className="gv-dyn" role="group" aria-label={t('Marge avant le compresseur et le limiteur de {0}', label)}>

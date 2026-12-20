@@ -255,6 +255,8 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
 .card { container-type: inline-size; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .card-head h2 { display: flex; align-items: center; gap: 4px 7px; flex-wrap: wrap; }
+/* a title with shorter forms keeps its (i) beside it: it takes a shorter form instead */
+.card-head h2:has(> .fit) { flex-wrap: nowrap; min-width: 0; }
 .card-head > div:first-child { min-width: 0; }
 .card-head p { margin-top: 3px; }
 /* the card's explanation as a tooltip, used where a page is laid out to fit the screen */
@@ -351,10 +353,13 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
 
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field-label { font-size: 12.5px; color: var(--muted); font-weight: 550; }
+/* a label with shorter forms keeps its (i) beside it */
+.field-label:has(> .fit) { display: inline-flex; align-items: center; min-width: 0; }
 .field-hint { font-size: 12px; color: var(--muted); }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .field > .seg { align-self: flex-start; }
-.form { display: grid; gap: 12px; }
+/* one column as wide as the form, never as wide as its longest text (texts with shorter forms take them) */
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .form-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
 .check input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; flex: none; }
@@ -548,6 +553,9 @@ svg.is-disabled .g-handle, svg.is-disabled .g-pill { cursor: default; }
 .flow-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--ch, var(--accent)); background: color-mix(in srgb, var(--ch, var(--accent)) 16%, var(--surface-2)); }
 
 .overlay-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* the view of the curve on one line: "Valeurs sur la courbe" takes a shorter form rather than go to the next line */
+.overlay-view { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.overlay-view > .seg { flex: none; }
 .overlay-pick .select { width: auto; }
 .chip-x { margin-left: 2px; font-size: 13px; line-height: 1; color: var(--muted); }
 .bands { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -557,7 +565,9 @@ svg.is-disabled .g-handle, svg.is-disabled .g-pill { cursor: default; }
 .band-tab.is-byp { opacity: 0.5; text-decoration: line-through; }
 .band-tab.is-on { background: var(--ch, var(--accent)); border-color: var(--ch, var(--accent)); color: #0a0d11; opacity: 1; }
 .band-edit { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.band-edit-top { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+/* the type of the band takes the room its bypass leaves (with shorter names where it lacks room) */
+.band-edit-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.band-edit-top .select { width: 100%; }
 .band-edit.is-byp .prow, .xover.is-byp .prow { opacity: 0.5; }
 .band-table .table td { padding: 4px 6px; }
 .band-table .vf { width: 92px; height: 30px; }
@@ -766,9 +776,17 @@ button.choice-item:hover { border-color: var(--accent); }
 .gv-ch-name:hover .gv-ch-id { text-decoration: underline; }
 .gv-ch-id { display: inline-flex; align-items: center; gap: 4px; font-weight: 750; color: var(--ch, var(--accent)); }
 .gv-ch-sub { align-self: stretch; max-width: 100%; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gv-level { display: flex; align-items: center; gap: 8px; }
+.gv-level { container: gv-level / inline-size; display: flex; align-items: center; gap: 8px; }
 .gv-level .meter { flex: 1; min-width: 0; }
 .gv-db { flex: none; width: 46px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* a narrow tile: the level without its unit and the LEDs one above the other, so that the bar keeps its room */
+@container gv-level (max-width: 120px) {
+  .gv-level { gap: 5px; }
+  .gv-db { width: 24px; }
+  .gv-db-unit { display: none; }
+  .gv-level .meter-leds { flex-direction: column; gap: 2px; }
+  .gv-level .led { width: 6px; height: 6px; }
+}
 /* margin left before the compressor and the limiter act: a line each, "Marge" beside both (above them in a
    narrow tile; on a computer it is in the tooltips). The tile's width decides how compact the lines get, so
    that no line is ever cut: no legend mark, a smaller text, then a lit LED instead of the words "en action". */
@@ -935,6 +953,12 @@ button.choice-item:hover { border-color: var(--accent); }
   .ch-page > .ch-grid { grid-column: 1 / -1; grid-row: 3; }
   .ch-page .chips { padding: 0; }
   .ch-page .chip { padding: 3px 10px 3px 12px; line-height: 1.2; }
+  /* what the chips leave out to keep their line (channels.tsx, useChipsFit): the names, which the tooltips give,
+     then the room of the link icons, which go to a corner like the mute (a red dot) */
+  .chips[data-fit="1"] .chip-name, .chips[data-fit="2"] .chip-name { display: none; }
+  .chips[data-fit="2"] .chip-id .icon { position: absolute; right: 1px; bottom: 1px; width: 8px; height: 8px; stroke-width: 3; }
+  .chips[data-fit="2"] .chip:has(.chip-mute) .chip-id { padding-right: 0; }
+  .chips[data-fit="2"] .chip-mute { top: 3px; right: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); font-size: 0; }
   .ch-page .flow { justify-content: flex-end; justify-content: safe flex-end; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   /* what the signal chain leaves out to keep its line (ChannelView.tsx, useFlowFit) */
   .ch-page .flow[data-fit="1"] .flow-legend, .ch-page .flow[data-fit="2"] .flow-legend, .ch-page .flow[data-fit="3"] .flow-legend { display: none; }
@@ -1035,7 +1059,8 @@ button.choice-item:hover { border-color: var(--accent); }
   .cs-page .strip { flex: 1 1 0; width: auto; min-width: 76px; padding: 8px 5px 10px; }
   .cs-page .strip-name { max-width: 100%; }
   .cs-page .strip-body { flex: 1 1 0; height: auto; min-height: 110px; }
-  .cs-page .strip .vf { width: 100%; max-width: 84px; }
+  /* the value boxes keep "−60,0 dB" whole in the narrowest strips */
+  .cs-page .strip .vf { width: 100%; max-width: 84px; padding-left: 4px; padding-right: 4px; }
   .cs-page .strip-btns .tg { padding: 0 7px; }
   /* the curves above the strips: a part of the height, the faders keep the rest */
   .cs-page .graph-fill { --graph-h: clamp(110px, 24vh, 300px); }
@@ -1300,6 +1325,8 @@ button.choice-item:hover { border-color: var(--accent); }
   /* the M of a muted channel becomes a red dot in the corner of its chip (its tooltip says it) */
   .ch-page .chip:has(.chip-mute) .chip-id { padding-right: 0; }
   .ch-page .chip-mute { top: 3px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); font-size: 0; }
+  /* with its link mark as well (useChipsFit), the id moves 1 px to the left to keep clear of both marks */
+  .ch-page .chips[data-fit="2"] .chip:has(.chip-mute, .icon) { padding-left: 8px; padding-right: 8px; }
   /* the middle column keeps the room of a slider beside its label and value, the right one the
      room of the dynamics settings (their small curves give way first, see below) */
   .ch-grid { grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr) minmax(268px, 1.45fr); }
@@ -1336,14 +1363,35 @@ button.choice-item:hover { border-color: var(--accent); }
   .gv-curve { display: none; }
   .gv-actions .btn > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .gv-actions .btn { width: 28px; padding: 0; }
-  /* automatic gain: the speed choices under their label, every choice a little tighter */
-  .lv-adv .field-inline { grid-template-columns: minmax(0, 1fr); }
-  .lv-adv .field-inline > .seg { justify-self: start; }
+  /* automatic gain: the speed choices beside their label where they fit, else under it, every choice a little
+     tighter */
+  .lv-adv .field-inline { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; }
+  .lv-adv .field-inline > .seg { align-self: center; }
+  .lv-adv .field-inline > .field-hint { flex-basis: 100%; }
   .lv-adv .seg button { padding-left: 5px; padding-right: 5px; font-size: 11.5px; }
   .lv-hist .lv-six dt { white-space: normal; line-height: 1.15; hyphens: auto; overflow-wrap: anywhere; }
+  /* dynamics of every channel: narrower value boxes (the ratio keeps the room of "Limite (∞:1)") and, among
+     the six columns of the compressors, the channel ids alone (their names in the tooltips), so that the last
+     column stays in its card */
+  .dy-all .table th, .dy-all .table td { padding-left: 5px; padding-right: 5px; }
+  .dy-all .table .vf { width: 74px; }
+  .dy-all .table .stepper .vf { width: 84px; }
+  .dy-comp .dy-name { display: none; }
+  /* presets: the recall buttons keep their icon (and their tooltip), the names of the memories the room */
+  .pr-page .preset-actions .btn > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pr-page .preset-actions .btn { width: 30px; padding: 0; justify-content: center; }
+  /* the target above its slider: beside it, the label and the value would leave the slider no room */
+  .lv-target .prow { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+  .lv-target .prow > .prow-label { grid-column: 1 / -1; }
 }
 /* below the width of a landscape tablet */
 @media (min-width: 1101px) and (max-width: 1179px) {
+  /* console: the twelve strips of a DSP 408 keep a volume of two digits whole ("−60,0 dB"), even when the
+     outputs keep the room of "← A+B+C+D" */
+  .cs-page .console { gap: 8px; }
+  .cs-page .strips { gap: 4px; }
+  .cs-page .strip { padding-left: 1px; padding-right: 1px; }
+  .cs-page .strip .vf { padding: 0 1px; font-size: 11.5px; }
   .lv-figures dd { font-size: 12.5px; }
   .cx-page .tabs button > svg { display: none; }
   .lv-adv .seg button { padding-left: 3px; padding-right: 3px; font-size: 11px; }
@@ -1355,6 +1403,9 @@ button.choice-item:hover { border-color: var(--accent); }
   .ch-page:not(.is-linked) > .page-head > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .ch-page.is-linked > .page-head > div:first-child { grid-column: 1 / -1; max-width: none; }
   .ch-page.is-linked > .page-head > div:first-child > h1 { display: none; }
+  /* its note keeps a line no taller than its text, a little into the gaps around it */
+  .ch-page.is-linked > .page-head > div:first-child > p { display: flex; align-items: center; gap: 4px; line-height: 12px; margin: -2px 0; white-space: nowrap; }
+  .ch-page.is-linked > .page-head > div:first-child > p > .icon { width: 12px; height: 12px; flex: none; }
   .ch-grid { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "level level level" "peq a b"; }
   .ch-grid.ch-in { grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "level level level" "peq a b" "peq geq geq"; }
   .ch-page .card-level { flex-direction: row; align-items: center; gap: 14px; padding-top: 8px; padding-bottom: 8px; }
@@ -1366,7 +1417,7 @@ button.choice-item:hover { border-color: var(--accent); }
   .ch-page .card-eq .graph-fill { min-height: 108px; }
   /* automatic gain: the fixed explanations go (each control keeps its tooltip), results stay */
   .lv-hist .graph-fill { min-height: 140px; }
-  .lv-page .lv-adv { gap: 6px; }
+  .lv-page .lv-adv { gap: 5px; }
   .lv-adv .seg button { padding-top: 3px; padding-bottom: 3px; }
   .lv-adv .vf { height: 26px; }
   /* the target and its "take the current level" button on one line */
@@ -1377,6 +1428,8 @@ button.choice-item:hover { border-color: var(--accent); }
 /* short and narrow computer screens: the level band keeps its line, mute and polarity keep their
    icons (and their tooltips) when it runs out of room */
 @media (min-width: 1101px) and (max-width: 1279px) and (max-height: 724px) {
+  /* automatic gain: "take the current level" beside the slider of the target */
+  .lv-target { align-items: end; }
   .ch-page .card-level > .level { grid-template-columns: minmax(64px, 0.7fr) minmax(min-content, 1fr) minmax(min-content, 1fr) auto; column-gap: 12px; }
   @container (width < 890px) {
     .ch-page .card-level .card-actions .tg { width: 28px; padding: 0; }

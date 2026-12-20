@@ -266,7 +266,7 @@ function AddTcp({ backend, onAdd, idScan, id, setId, name, proxy }: AddProps): R
         {!sandbox && (
           <label className="check check-fit">
             <input type="checkbox" checked={sweep} onChange={(e) => setSweep(e.target.checked)} />
-            <FitText forms={[t('Sonder aussi chaque adresse du réseau local (plus long)'), t('Sonder aussi chaque adresse du réseau local')]} />
+            <FitText forms={[t('Sonder aussi chaque adresse du réseau local (plus long)'), t('Sonder aussi chaque adresse du réseau local'), t('Sonder tout le réseau local')]} />
           </label>
         )}
         {searching && <Spinner />}

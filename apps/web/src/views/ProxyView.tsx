@@ -121,9 +121,9 @@ function FoundCard({ mirror, st }: { mirror: DeviceMirror; st: ProxyState | null
               <dd className="px-active">
                 <span><strong>{presetLabel(f.activePreset)}</strong>{' '}{f.activePreset === 0 ? t('(usine)') : `« ${active?.name ?? ''} »`}</span>
                 {f.liveDiffers !== null && (
-                  <FitText className="muted" forms={f.liveDiffers === 0
-                    ? [`· ${t('identique au preset enregistré')}`, `· ${t('identique')}`]
-                    : [`· ${tn(f.liveDiffers, '{0} réglage changé depuis le rappel', '{0} réglages changés depuis le rappel', f.liveDiffers)}`, `· ${tn(f.liveDiffers, '{0} réglage changé', '{0} réglages changés', f.liveDiffers)}`]} />
+                  <FitText className="muted" wrap forms={f.liveDiffers === 0
+                    ? [t('identique au preset enregistré'), t('identique')]
+                    : [tn(f.liveDiffers, '{0} réglage changé depuis le rappel', '{0} réglages changés depuis le rappel', f.liveDiffers), tn(f.liveDiffers, '{0} réglage changé', '{0} réglages changés', f.liveDiffers)]} />
                 )}
               </dd>
             </div>

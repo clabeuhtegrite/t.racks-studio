@@ -4,7 +4,8 @@
 // presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
 // gain automatique, sa pause et l'écran DJ, marge avant le limiteur, mode proxy et retour à
 // l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement,
-// libellés jamais coupés ni sur deux lignes, même en 1180 et 1280 px).
+// libellés jamais coupés ni sur deux lignes, même en 1180 et 1280 px, rien qui se chevauche ni
+// ne sort de sa carte de 1101 à 1279 px).
 //
 //   npm start -- --data "$(mktemp -d)"        # un pont neuf, sans appareil mémorisé
 //   node apps/web/e2e/flows.cjs [adresse] [--appareils liste] [--lent n] [--captures dossier]
@@ -473,8 +474,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     for (const i of await labelIssues()) cutLabels.push(`${r} ${i}`);
   }
   ok('ordinateur 1280 px : aucun libellé coupé ni sur deux lignes, chaque liste montre son choix', cutLabels.length === 0, cutLabels.slice(0, 8).join(' ; '));
-  // narrower computers (1101 to 1279 px), with the longest values (680 ms, ratio "Limite"): on the page of an input and of
-  // an output, no slider, thumb, value, label or button covers another or passes its card, and every value shows whole
+  // narrower computers (1101 to 1279 px), with the longest values (680 ms, ratio "Limite", a name of eight capitals): on
+  // the page of an input and of an output, and on the pages of the automatic gain, the dynamics, the presets and the
+  // connections, no slider, thumb, value, label or button covers another or passes its card, every value shows whole,
+  // and the page does not scroll
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1200);
   const typeValue = async (name, text) => { const f = A.getByRole('textbox', { name, exact: true }); await f.fill(text); await f.press('Enter'); await wait(400); };
@@ -484,10 +487,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     const res = [];
     const shown = (el) => { const b = el.getBoundingClientRect(); return b.width > 1 && b.height > 1 && getComputedStyle(el).visibility !== 'hidden'; };
     const what = (el) => `${el.classList[0] || el.tagName.toLowerCase()} « ${(el.getAttribute('aria-label') || el.textContent || el.value || '').trim().slice(0, 24)} »`;
-    for (const card of document.querySelectorAll('.ch-page .card')) {
+    const main = document.querySelector('.main');
+    if (main && main.scrollHeight > main.clientHeight + 1) res.push(`la page défile (${main.scrollHeight - main.clientHeight} px)`);
+    for (const card of document.querySelectorAll('.page .card')) {
       if (!shown(card)) continue;
       const cb = card.getBoundingClientRect();
-      const els = [...card.querySelectorAll('.sl, .sl-thumb, .vf, .prow-label, .stepper > button, .seg, .tg, .flow-blk, .flow-end, h3, select')].filter(shown);
+      const els = [...card.querySelectorAll('.sl, .sl-thumb, .vf, .prow-label, .field-label, button, .seg, select, label, h2, h3, .badge')].filter(shown);
       for (const e of els) {
         const b = e.getBoundingClientRect();
         if (b.right > cb.right + 0.5 || b.left < cb.left - 0.5) res.push(`${what(e)} dépasse sa carte`);
@@ -495,7 +500,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
       }
       for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
         const a = els[i], c = els[j];
-        if (a.contains(c) || c.contains(a)) continue;
+        // a label around its own control is not an overlap
+        if (a.contains(c) || c.contains(a) || a.control === c || c.control === a) continue;
         const ra = a.getBoundingClientRect(), rc = c.getBoundingClientRect();
         if (Math.min(ra.right, rc.right) - Math.max(ra.left, rc.left) > 1 && Math.min(ra.bottom, rc.bottom) - Math.max(ra.top, rc.top) > 1) res.push(`${what(a)} sur ${what(c)}`);
       }
@@ -503,15 +509,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     return [...new Set(res)];
   });
   const crowding = [];
-  for (const [w, h] of [[1101, 800], [1180, 720], [1240, 640]]) {
+  for (const [w, h] of [[1101, 600], [1180, 720], [1240, 640]]) {
     await A.setViewportSize({ width: w, height: h });
-    for (const r of ['canal/0', 'canal/4']) {
+    for (const r of ['canal/0', 'canal/4', 'niveau', 'dynamique', 'presets', 'connexion']) {
       await A.evaluate((x) => { location.hash = x; }, '#/' + r);
       await wait(900);
       for (const i of await crowded()) crowding.push(`${w}×${h} ${r} ${i}`);
     }
   }
-  ok('ordinateur de 1101 à 1279 px : sur la page d’un canal, rien ne se chevauche ni ne sort de sa carte', crowding.length === 0, crowding.slice(0, 6).join(' ; '));
+  ok('ordinateur de 1101 à 1279 px : rien ne se chevauche ni ne sort de sa carte, et la page ne défile pas (canaux, gain auto, dynamique, presets, connexion)', crowding.length === 0, crowding.slice(0, 6).join(' ; '));
   await A.setViewportSize({ width: 1280, height: 720 });
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1200);

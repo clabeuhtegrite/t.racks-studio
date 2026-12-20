@@ -1,5 +1,6 @@
 // Channel helpers and the channel picker (InA .. Out8), shared by the editors.
 
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import {
   channelLabel, channelResponse, effectiveLinkMask, freqRawToHz, MODELS, thrRawToDb,
   type AnyChannel, type DelayUnit, type DeviceConfig, type InputChannel, type OutputChannel,
@@ -54,20 +55,23 @@ export function ChannelChips(p: {
 }): React.JSX.Element {
   const m = MODELS[p.cfg.model];
   const list = allChannels(p.cfg).filter((ch) => (p.only === 'in' ? ch < m.inputs : p.only === 'out' ? ch >= m.inputs : true));
+  const ref = useRef<HTMLDivElement>(null);
+  useChipsFit(ref, list.map((ch) => `${chan(p.cfg, ch).name}|${linkMates(p.cfg, ch).length}|${chan(p.cfg, ch).mute}`).join(','));
   return (
-    <div className="chips" role="tablist" aria-label={p.label ?? t('Canal')}>
+    <div className="chips" ref={ref} role="tablist" aria-label={p.label ?? t('Canal')}>
       {list.map((ch) => {
         const c = chan(p.cfg, ch);
-        const linked = linkMates(p.cfg, ch).length > 0;
+        const mates = linkMates(p.cfg, ch);
+        const title = [titleOf(p.cfg, ch), mates.length ? `${t('Lié à')} ${mates.map((x) => labelOf(p.cfg, x)).join(', ')}` : '', c.mute ? t('Canal coupé') : ''];
         return (
           <button
             key={ch} type="button" role="tab" aria-selected={ch === p.value}
             className={`chip ${ch === p.value ? 'is-on' : ''} ${ch === m.inputs && !p.only ? 'chip-gap' : ''}`}
             style={{ ['--ch' as string]: colorOf(p.cfg, ch) }}
             onClick={() => p.onChange(ch)}
-            title={c.mute ? `${titleOf(p.cfg, ch)} · ${t('Canal coupé')}` : titleOf(p.cfg, ch)}
+            title={title.filter(Boolean).join(' · ')}
           >
-            <span className="chip-id">{labelOf(p.cfg, ch)}{linked && <Icon name="link" size={12} />}</span>
+            <span className="chip-id">{labelOf(p.cfg, ch)}{mates.length > 0 && <Icon name="link" size={12} />}</span>
             <span className="chip-name">{c.name && c.name !== labelOf(p.cfg, ch) ? c.name : ' '}</span>
             {c.mute && <span className="chip-mute">{t('M')}</span>}
           </button>
@@ -75,6 +79,33 @@ export function ChannelChips(p: {
       })}
     </div>
   );
+}
+
+/**
+ * On a computer the channel chips keep one line: what does not fit goes, in this order, the names, which the
+ * tooltips give (1), then the room of the link icons, which become small marks in a corner like the mute (2).
+ * On tablets and phones the row scrolls sideways instead.
+ */
+function useChipsFit(ref: RefObject<HTMLDivElement | null>, key: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const pc = window.matchMedia('(min-width: 1101px)');
+    const run = (): void => {
+      let f = 0;
+      if (pc.matches && el.clientWidth > 0) {
+        for (; f < 2; f++) {
+          el.dataset.fit = String(f);
+          if (el.scrollWidth <= el.clientWidth + 0.5) break;
+        }
+      }
+      el.dataset.fit = String(f);
+    };
+    run();
+    const ro = new ResizeObserver(run);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, key]);
 }
 
 /** One processing block of a channel, in the order of the signal (the editor's block diagram). */
