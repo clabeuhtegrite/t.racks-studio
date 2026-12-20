@@ -529,18 +529,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   await wait(1200);
   for (const c of cells) { await c.click(); await wait(250); }
 
-  // 14. on the computer each page fits the screen: nothing to scroll, down or sideways
+  // 14. on the computer each page fits the screen: nothing to scroll, down or sideways, also on the smallest
+  // computer screens (the overview keeps the head of each device on one line, the signal chain its line)
   const scrolls = [];
-  for (const r of ['vue', 'console', 'canal/0', 'canal/4', 'niveau', 'dynamique', 'delais', 'matrice', 'presets', 'appareil/general', 'outils/filtrage', 'connexion', 'proxy', 'telecommande']) {
-    await A.evaluate((h) => { location.hash = h; }, '#/' + r);
-    await wait(700);
-    const over = await A.evaluate(() => {
-      const d = document.documentElement, m = document.querySelector('.main');
-      return Math.max(d.scrollHeight - d.clientHeight, m ? m.scrollHeight - m.clientHeight : 0, d.scrollWidth - d.clientWidth);
-    });
-    if (over > 1) scrolls.push(`${r} +${over}px`);
+  for (const [w, h] of [[1536, 864], [1280, 600], [1101, 600]]) {
+    await A.setViewportSize({ width: w, height: h });
+    for (const r of ['vue', 'console', 'canal/0', 'canal/4', 'niveau', 'dynamique', 'delais', 'matrice', 'presets', 'appareil/general', 'outils/filtrage', 'connexion', 'proxy', 'telecommande']) {
+      await A.evaluate((x) => { location.hash = x; }, '#/' + r);
+      await wait(700);
+      const over = await A.evaluate(() => {
+        const d = document.documentElement, m = document.querySelector('.main');
+        return Math.max(d.scrollHeight - d.clientHeight, m ? m.scrollHeight - m.clientHeight : 0, d.scrollWidth - d.clientWidth);
+      });
+      if (over > 1) scrolls.push(`${w}×${h} ${r} +${over}px`);
+      const wrapped = await A.evaluate(() => [...document.querySelectorAll('.gv-head, .ch-page .flow')].filter((e) => {
+        const tops = [...e.children].filter((k) => k.getBoundingClientRect().height > 2).map((k) => k.getBoundingClientRect().top + k.getBoundingClientRect().height / 2);
+        return tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 8;
+      }).length);
+      if (wrapped) scrolls.push(`${w}×${h} ${r} : ${wrapped} ligne(s) sur deux lignes`);
+    }
   }
-  ok('ordinateur : chaque page tient sur l’écran, sans défiler', scrolls.length === 0, scrolls.join(', '));
+  ok('ordinateur : chaque page tient sur l’écran, sans défiler (1536×864, 1280×600, 1101×600)', scrolls.length === 0, scrolls.join(', '));
 
   console.log(results.join('\n'));
   console.log(errors.length ? 'ERREURS :\n' + errors.join('\n') : 'aucune erreur JavaScript');

@@ -9,7 +9,7 @@ import { confirmDialog, promptDialog, useApp, useCanEdit, useCanOperate, useDevi
 import { go, useRoute } from '../state/route.ts';
 import { Button, Card, Select } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { sidesOf } from '../ui/fit.ts';
+import { fitSteps, sidesOf } from '../ui/fit.ts';
 import { channelBlocks, ChannelChips, chan, colorOf, labelOf, linkMates, titleOf } from '../ui/channels.tsx';
 import { PeqEditor } from '../editors/PeqEditor.tsx';
 import { CompEditor, GateEditor, GeqEditor, LevelEditor, LimiterEditor, RoutingEditor, XoverEditor } from '../editors/editors.tsx';
@@ -41,7 +41,12 @@ export function ChannelView(): React.JSX.Element {
         <div>
           <h1 className="ch-title"><span className="ch-dot" />{titleOf(config, ch)}</h1>
           {mates.length > 0 && (
-            <p className="muted small"><Icon name="link" size={14} />{' '}{tx('Lié à {0} : chaque réglage s’applique à tout le groupe.', mates.map((x) => labelOf(config, x)).join(', '))}</p>
+            // on a computer, where the signal chain needs the room, the short form (the sentence in the tooltip)
+            <p className="muted small" title={t('Lié à {0} : chaque réglage s’applique à tout le groupe.', mates.map((x) => labelOf(config, x)).join(', '))}>
+              <Icon name="link" size={14} />{' '}
+              <span className="ch-link-long">{tx('Lié à {0} : chaque réglage s’applique à tout le groupe.', mates.map((x) => labelOf(config, x)).join(', '))}</span>
+              <span className="ch-link-short">{t('Lié à')} {mates.map((x) => labelOf(config, x)).join(', ')}</span>
+            </p>
           )}
         </div>
         <div className="row">
@@ -98,15 +103,19 @@ function BlockDiagram({ cfg, ch }: { cfg: DeviceConfig; ch: number }): React.JSX
   const input = ch < MODELS[cfg.model].inputs;
   const blocks = channelBlocks(cfg, ch);
   const ref = useRef<HTMLDivElement>(null);
-  const fit = useFlowFit(ref, blocks.map((b) => `${b.label}${b.on ? b.info : ''}`).join('|'));
+  // the title and the note beside the chain take room from it
+  const fit = useFlowFit(ref, [titleOf(cfg, ch), linkMates(cfg, ch).join(), ...blocks.map((b) => `${b.label}${b.on ? b.info : ''}`)].join('|'));
+  // shorter names of the blocks, where the chain has no room for the full ones (their tooltips keep them)
+  const short: Partial<Record<string, string>> = { xover: t('HP / LP').replace(' / ', '/'), comp: t('Comp.'), limit: t('Lim.'), phase: 'Ø', gain: t('Vol.') };
   return (
     <Card className="card-flow">
-      <div className="flow" ref={ref} data-fit={fit} aria-label={t('Chaîne du signal de {0}', labelOf(cfg, ch))}>
+      <div className="flow" ref={ref} data-fit={fitSteps(fit)} aria-label={t('Chaîne du signal de {0}', labelOf(cfg, ch))}>
         <span className="flow-end">{input ? t('Entrée') : t('Mélange')}</span>
         {blocks.map((b) => (
           <button key={b.key} type="button" className={`flow-blk ${b.on ? 'is-on' : ''} ${b.mute && b.on ? 'is-mute' : ''}`}
             title={fit >= 2 && b.on && b.info ? b.short : b.title} onClick={() => showBlock(b.id)}>
-            {b.label}{b.on && b.info ? <small>{b.info}</small> : null}
+            {short[b.key] ? <><span className="flow-long">{b.label}</span><span className="flow-short">{short[b.key]}</span></> : b.label}
+            {b.on && b.info ? <small>{b.info}</small> : null}
           </button>
         ))}
         <span className="flow-end">{input ? t('Matrice') : t('Sortie')}</span>
@@ -118,9 +127,13 @@ function BlockDiagram({ cfg, ch }: { cfg: DeviceConfig; ch: number }): React.JSX
 
 /**
  * On a computer the signal chain keeps one line beside the channel name: what does not fit goes, in this order,
- * the legend (1), the values under the lit blocks, which their tooltips then give (2), and the words at both ends
- * (3). Where the chain may wrap (tablets, phones), everything stays.
+ * the legend (1), the values under the lit blocks, which their tooltips then give (2), the words at both ends
+ * (3), the sentence of the note of a linked channel, which keeps "Lié à Out2" (4), then the blocks take shorter
+ * names (5), the note keeps its link icon (6, its tooltip gives the sentence); if even that is too long, the
+ * chain wraps (7) rather than scroll. A step is a word in data-fit ("1 2 3"), so the CSS of a step applies at
+ * every step above it. Where the chain may wrap (tablets, phones), everything stays.
  */
+const FLOW_FITS = 7;
 function useFlowFit(ref: RefObject<HTMLDivElement | null>, key: string): number {
   const [fit, setFit] = useState(0);
   useLayoutEffect(() => {
@@ -132,20 +145,21 @@ function useFlowFit(ref: RefObject<HTMLDivElement | null>, key: string): number 
       return cs.display === 'none' ? w : w + c.getBoundingClientRect().width + (c.classList.contains('flow-legend') ? 0 : Number.parseFloat(cs.marginLeft) || 0);
     }, 0) + sidesOf(el);
     const run = (): void => {
+      el.dataset.fit = '';
       let f = 0;
       if (getComputedStyle(el).flexWrap === 'nowrap' && el.clientWidth > 0) {
-        for (; f < 3; f++) {
-          el.dataset.fit = String(f);
-          if (needed() <= el.clientWidth + 0.5) break;
-        }
+        while (f < FLOW_FITS && needed() > el.clientWidth + 0.5) el.dataset.fit = fitSteps(++f);
       }
-      el.dataset.fit = String(f);
       setFit(f);
     };
     run();
-    const ro = new ResizeObserver(run);
+    // a step can change the width of the chain (the note beside it): measured again at the next frame, so that
+    // the observer never sees a change made in its own callback
+    let frame = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(run); });
     ro.observe(el);
-    return () => ro.disconnect();
+    void document.fonts?.ready.then(run);
+    return () => { ro.disconnect(); cancelAnimationFrame(frame); };
   }, [ref, key]);
   return fit;
 }

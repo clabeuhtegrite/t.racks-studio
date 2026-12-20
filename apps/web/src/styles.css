@@ -548,6 +548,8 @@ svg.is-disabled .g-handle, svg.is-disabled .g-pill { cursor: default; }
 .flow-blk small { font-size: 10.5px; font-weight: 500; }
 .flow-blk.is-on { color: var(--text); border-color: var(--ch, var(--accent)); background: color-mix(in srgb, var(--ch, var(--accent)) 16%, var(--surface-2)); }
 .flow-blk.is-mute { background: var(--red); border-color: var(--red); color: #fff; }
+/* shorter forms, for a computer screen (see useFlowFit) */
+.flow-short, .ch-link-short { display: none; }
 .flow-legend { display: flex; align-items: center; gap: 6px; margin-left: auto; padding-left: 12px; font-size: 11.5px; color: var(--muted); }
 .flow-legend::before { display: none; }
 .flow-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--ch, var(--accent)); background: color-mix(in srgb, var(--ch, var(--accent)) 16%, var(--surface-2)); }
@@ -762,6 +764,8 @@ button.choice-item:hover { border-color: var(--accent); }
 .gv-facts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .gv-facts .badge { gap: 5px; white-space: normal; }
 .gv-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+/* shorter forms of the head of a device, for a computer screen (see the PC rules) */
+.gv-links, .gv-al-short, .gv-gen-short { display: none; }
 .gv-tiles { display: flex; flex-direction: column; gap: 12px; }
 .gv-set { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gv-group { margin: 2px 0 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 650; }
@@ -960,12 +964,21 @@ button.choice-item:hover { border-color: var(--accent); }
   .chips[data-fit="2"] .chip:has(.chip-mute) .chip-id { padding-right: 0; }
   .chips[data-fit="2"] .chip-mute { top: 3px; right: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); font-size: 0; }
   .ch-page .flow { justify-content: flex-end; justify-content: safe flex-end; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  /* what the signal chain leaves out to keep its line (ChannelView.tsx, useFlowFit) */
-  .ch-page .flow[data-fit="1"] .flow-legend, .ch-page .flow[data-fit="2"] .flow-legend, .ch-page .flow[data-fit="3"] .flow-legend { display: none; }
-  .ch-page .flow[data-fit="2"] .flow-blk small, .ch-page .flow[data-fit="3"] .flow-blk small { display: none; }
-  .ch-page .flow[data-fit="3"] .flow-end { display: none; }
-  .ch-page .flow[data-fit="3"] .flow-end + * { margin-left: 0; }
-  .ch-page .flow[data-fit="3"] .flow-end + *::before { display: none; }
+  /* what the signal chain leaves out to keep its line (ChannelView.tsx, useFlowFit); 7: it wraps rather than scroll */
+  .ch-page .flow[data-fit~="1"] .flow-legend { display: none; }
+  .ch-page .flow[data-fit~="2"] .flow-blk small { display: none; }
+  .ch-page .flow[data-fit~="3"] .flow-end { display: none; }
+  .ch-page .flow[data-fit~="3"] .flow-end + * { margin-left: 0; }
+  .ch-page .flow[data-fit~="3"] .flow-end + *::before { display: none; }
+  .ch-page:has(.flow[data-fit~="4"]) .ch-link-long { display: none; }
+  .ch-page:has(.flow[data-fit~="4"]) .ch-link-short { display: inline; }
+  .ch-page .flow[data-fit~="5"] .flow-long { display: none; }
+  .ch-page .flow[data-fit~="5"] .flow-short { display: inline; }
+  .ch-page .flow[data-fit~="5"] > * + * { margin-left: 10px; }
+  .ch-page .flow[data-fit~="5"] > * + *::before { left: -8px; width: 6px; }
+  .ch-page .flow[data-fit~="5"] .flow-blk { padding-left: 6px; padding-right: 6px; }
+  .ch-page:has(.flow[data-fit~="6"]) .ch-link-short { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ch-page .flow[data-fit~="7"] { flex-wrap: wrap; justify-content: flex-start; }
   .ch-page .flow-blk { padding: 3px 9px; line-height: 1.25; }
 
   .ch-grid {
@@ -1262,6 +1275,39 @@ button.choice-item:hover { border-color: var(--accent); }
   .gv-curve { height: 22px; }
   /* at most three lines of active blocks (fewer on short screens); the tooltip lists them all */
   .gv-pills { max-height: 62px; overflow: hidden; }
+  /* the head of a device keeps one line; where it runs past its card (data-fit, set by GlobalView), 1 the
+     connection line goes to the tooltip of the name, 2 the buttons keep their icons, 3 the linked groups become
+     one badge, 4 the test generator badge loses its signal, 5 the alerts give counts (the lists in their
+     tooltips), 6 the preset its number (its name in the tooltip); 7 (still too long) it wraps */
+  .gv-head { flex-wrap: nowrap; }
+  .gv-head > * { flex: none; }
+  .gv-name { flex-wrap: nowrap; white-space: nowrap; }
+  .gv-alerts, .gv-facts, .gv-actions { flex-wrap: nowrap; }
+  .gv-facts .badge { white-space: nowrap; }
+  .gv-head[data-fit~="1"] .gv-name > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .gv-head[data-fit~="2"] .gv-actions .btn > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .gv-head[data-fit~="2"] .gv-actions .btn { width: 28px; padding: 0; }
+  .gv-head[data-fit~="3"] .gv-link { display: none; }
+  .gv-head[data-fit~="3"] .gv-links { display: inline-flex; }
+  .gv-head[data-fit~="4"] .gv-gen-long { display: none; }
+  .gv-head[data-fit~="4"] .gv-gen-short { display: inline; }
+  .gv-head[data-fit~="5"] .gv-al-long { display: none; }
+  .gv-head[data-fit~="5"] .gv-al-short { display: inline; }
+  .gv-head[data-fit~="6"] .gv-preset > span:last-child { display: none; }
+  .gv-head[data-fit~="7"], .gv-head[data-fit~="7"] :is(.gv-name, .gv-alerts, .gv-facts, .gv-actions) { flex-wrap: wrap; white-space: normal; }
+  .gv-head[data-fit~="7"] > * { flex: 0 1 auto; }
+  /* the page does not scroll while it can help it: as long as it runs past the window (data-fit, set by
+     GlobalView), 1 the small response curves go, 2 the active blocks keep one line, 3 they go (they stay for
+     screen readers), 4 the tiles get tighter, 5 the title of the page goes (it stays for screen readers) */
+  .gv-page[data-fit~="1"] .gv-curve { display: none; }
+  .gv-page[data-fit~="2"] .gv-pills { max-height: 18px; }
+  .gv-page[data-fit~="3"] .gv-pills { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .gv-page[data-fit~="4"] .gv-dev { gap: 8px; padding-top: 8px; padding-bottom: 9px; }
+  .gv-page[data-fit~="4"] .gv-tiles { row-gap: 8px; }
+  .gv-page[data-fit~="4"] .gv-ch { gap: 3px; padding-top: 5px; padding-bottom: 6px; }
+  .gv-page[data-fit~="4"] .gv-dev.has-names .gv-ch-name { grid-template-rows: 24px auto; }
+  .gv-page[data-fit~="4"] .gv-ch-head .tg { height: 24px; }
+  .gv-page[data-fit~="5"] > .page-head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* narrow EQ cards: every other frequency label, the reset button keeps its icon */
   @container (max-width: 900px) { .ch-geq .geq-band:nth-child(even) .geq-f { visibility: hidden; } }
   @container (max-width: 440px) {
@@ -1417,7 +1463,7 @@ button.choice-item:hover { border-color: var(--accent); }
   .ch-page .card-eq .graph-fill { min-height: 108px; }
   /* automatic gain: the fixed explanations go (each control keeps its tooltip), results stay */
   .lv-hist .graph-fill { min-height: 140px; }
-  .lv-page .lv-adv { gap: 5px; }
+  .lv-page .lv-adv { gap: 4px; }
   .lv-adv .seg button { padding-top: 3px; padding-bottom: 3px; }
   .lv-adv .vf { height: 26px; }
   /* the target and its "take the current level" button on one line */

@@ -5,7 +5,7 @@
 // the last seconds, with their thresholds marked on the level bar. Mutes work from here; a tap on a
 // channel opens it.
 
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { describeSource, dynamicsActive, dynamicsHeadroom, GEQ_FREQS, logFreqs, meterZones, MODELS, thrRawToDb, type AnyChannel, type DeviceConfig, type DeviceInfo, type Headroom } from '@dsp-studio/protocol';
 import { DeviceMirror } from '../client/mirror.ts';
 import type { Backend } from '../client/types.ts';
@@ -19,8 +19,8 @@ import { fmtDb, fmtIsoHz, fmtNumber, fmtSigned, P, presetLabel, stateLabel } fro
 import { statusText, statusTone, useLeveler } from '../state/leveler.ts';
 import '../ui/level.css';
 import { channelBlocks, chan, colorOf, labelOf, linkMates, responseOf } from '../ui/channels.tsx';
-import { fitting, sidesOf, textWidth, useFit } from '../ui/fit.ts';
-import { t, tm } from '../i18n.tsx';
+import { fitSteps, fitting, sidesOf, textWidth, useFit } from '../ui/fit.ts';
+import { t, tm, tn } from '../i18n.tsx';
 
 export function GlobalView(): React.JSX.Element {
   const devices = useApp((s) => s.devices);
@@ -29,8 +29,17 @@ export function GlobalView(): React.JSX.Element {
   const main = useApp((s) => s.mirror);
   const others = useOtherMirrors(backend, devices, current);
   const ordered = [...devices.filter((d) => d.key === current), ...devices.filter((d) => d.key !== current)];
+  useLayoutEffect(() => refit());
+  useEffect(() => {
+    // the window (or the frame around the page) changes size, the fonts arrive
+    const main = document.querySelector('.main');
+    const ro = new ResizeObserver(() => refit());
+    if (main) ro.observe(main, { box: 'border-box' });
+    void document.fonts?.ready.then(() => refit());
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="page page-wide">
+    <div className="page page-wide gv-page">
       <div className="page-head">
         <div>
           <h1>{t('Vue globale')}</h1>
@@ -99,6 +108,7 @@ function DeviceOverview({ mirror, isCurrent }: { mirror: DeviceMirror; isCurrent
   const allOutMuted = !!config && outs.every((ch) => chan(config, ch).mute);
   // once a channel of the device has a name, every tile gives the names a line of their own (the tiles stay level)
   const named = !!config && [...config.inputs, ...config.outputs].some((c, ch) => !!c.name && c.name !== labelOf(config, ch));
+  useLayoutEffect(() => refit());
   return (
     <Card className={`gv-dev ${named ? 'has-names' : ''}`}>
       <DeviceHead info={info} mirror={mirror} isCurrent={isCurrent}>
@@ -146,14 +156,17 @@ function DeviceHead({ info, mirror, isCurrent, children }: { info: DeviceInfo | 
   return (
     <header className="gv-head">
       <span className={`dot dot-${state}`} />
-      <div className="gv-name">
+      <div className="gv-name" title={deviceLine(info, state)}>
         <h2>{info ? tm(info.label) : mirror.key}</h2>
         <span className="muted small">
           {deviceLine(info, state)}
         </span>
       </div>
       {snap && config && (
-        <button type="button" className="gv-preset" onClick={() => open(mirror.key, isCurrent, 'presets')} title={t('Preset en cours : ouvrir les presets')}>
+        <button
+          type="button" className="gv-preset" onClick={() => open(mirror.key, isCurrent, 'presets')}
+          title={`${presetLabel(snap.activePreset)} ${config.presetName || t('Sans nom')} · ${t('Preset en cours : ouvrir les presets')}`}
+        >
           <span className="preset-num">{presetLabel(snap.activePreset)}</span>
           <span>{config.presetName || t('Sans nom')}</span>
         </button>
@@ -180,6 +193,7 @@ function DeviceFacts({ cfg, mirror, isCurrent }: { cfg: DeviceConfig; mirror: De
   }
   const tone = cfg.toneSource === 1 ? t('bruit rose') : cfg.toneSource === 2 ? t('bruit blanc') : cfg.toneSource === 3 ? t('sinus à {0}', fmtIsoHz(GEQ_FREQS[cfg.toneFreq])) : '';
   const auto = lv?.settings.enabled ? lv : null;
+  useLayoutEffect(() => refit(), [tone, groups.join('|'), auto?.correction, auto?.status]);
   if (!tone && !groups.length && !auto) return null;
   return (
     <div className="gv-facts">
@@ -191,8 +205,18 @@ function DeviceFacts({ cfg, mirror, isCurrent }: { cfg: DeviceConfig; mirror: De
           <Icon name="gauge" size={13} />{t('Gain auto : {0}', `${fmtSigned(auto.correction)} dB`)}
         </button>
       )}
-      {tone && <Badge tone="warn" title={t('Le générateur remplace les entrées : Appareil > Générateur pour l’arrêter')}><Icon name="warning" size={13} />{t('Générateur actif : {0}', tone)}</Badge>}
-      {groups.map((g) => <Badge key={g} tone="muted" title={t('Canaux liés : chaque réglage s’applique au groupe')}><Icon name="link" size={13} />{g}</Badge>)}
+      {tone && (
+        <Badge tone="warn" title={`${t('Générateur actif : {0}', tone)} · ${t('Le générateur remplace les entrées : Appareil > Générateur pour l’arrêter')}`}>
+          <Icon name="warning" size={13} /><span className="gv-gen-long">{t('Générateur actif : {0}', tone)}</span><span className="gv-gen-short">{t('Générateur')}</span>
+        </Badge>
+      )}
+      {groups.map((g) => <Badge key={g} tone="muted" className="gv-link" title={t('Canaux liés : chaque réglage s’applique au groupe')}><Icon name="link" size={13} />{g}</Badge>)}
+      {/* on a computer, where the head of the device has no room for every group */}
+      {groups.length > 0 && (
+        <Badge tone="muted" className="gv-links" title={`${groups.join(' · ')}\n${t('Canaux liés : chaque réglage s’applique au groupe')}`}>
+          <Icon name="link" size={13} />{tn(groups.length, '{0} groupe lié', '{0} groupes liés')}
+        </Badge>
+      )}
     </div>
   );
 }
@@ -201,18 +225,39 @@ function DeviceFacts({ cfg, mirror, isCurrent }: { cfg: DeviceConfig; mirror: De
 function LiveAlerts({ mirror }: { mirror: DeviceMirror }): React.JSX.Element | null {
   const meters = useMeterState(mirror);
   const cfg = mirror.config;
-  if (!meters || !cfg) return null;
-  const m = MODELS[cfg.model];
-  const clip = meters.db.map((db, ch) => (db > meterZones(cfg.model, ch).red ? labelOf(cfg, ch) : '')).filter(Boolean);
-  const outs = Array.from({ length: m.outputs }, (_, j) => m.inputs + j).map((ch) => ({ ch, ...dynamicsActive(meters.status, cfg, ch) }));
-  const comp = outs.filter((o) => o.comp).map((o) => labelOf(cfg, o.ch));
-  const lim = outs.filter((o) => o.limit).map((o) => labelOf(cfg, o.ch));
+  let clip: string[] = [], comp: string[] = [], lim: string[] = [];
+  if (meters && cfg) {
+    const m = MODELS[cfg.model];
+    clip = meters.db.map((db, ch) => (db > meterZones(cfg.model, ch).red ? labelOf(cfg, ch) : '')).filter(Boolean);
+    const outs = Array.from({ length: m.outputs }, (_, j) => m.inputs + j).map((ch) => ({ ch, ...dynamicsActive(meters.status, cfg, ch) }));
+    comp = outs.filter((o) => o.comp).map((o) => labelOf(cfg, o.ch));
+    lim = outs.filter((o) => o.limit).map((o) => labelOf(cfg, o.ch));
+  }
+  // the alerts come and go with the music: here the head only takes shorter forms, it gets the longer ones back
+  // at the next change of the device or of the window
+  useLayoutEffect(() => refit(true), [clip.join(), comp.join(), lim.join()]);
   if (!clip.length && !comp.length && !lim.length) return null;
+  // on a computer, where the head of the device has no room for the lists, counts (the lists in the tooltips)
   return (
     <span className="gv-alerts" role="status">
-      {clip.length > 0 && <Badge tone="error">{t('Écrêtage : {0}', clip.join(', '))}</Badge>}
-      {comp.length > 0 && <Badge tone="warn">{t('Compresseur : {0}', comp.join(', '))}</Badge>}
-      {lim.length > 0 && <Badge tone="warn">{t('Limiteur : {0}', lim.join(', '))}</Badge>}
+      {clip.length > 0 && (
+        <Badge tone="error" title={t('Écrêtage : {0}', clip.join(', '))}>
+          <span className="gv-al-long">{t('Écrêtage : {0}', clip.join(', '))}</span>
+          <span className="gv-al-short">{t('Écrêtage : {0}', tn(clip.length, '{0} canal', '{0} canaux'))}</span>
+        </Badge>
+      )}
+      {comp.length > 0 && (
+        <Badge tone="warn" title={t('Compresseur : {0}', comp.join(', '))}>
+          <span className="gv-al-long">{t('Compresseur : {0}', comp.join(', '))}</span>
+          <span className="gv-al-short">{t('Compresseur : {0}', tn(comp.length, '{0} sortie', '{0} sorties'))}</span>
+        </Badge>
+      )}
+      {lim.length > 0 && (
+        <Badge tone="warn" title={t('Limiteur : {0}', lim.join(', '))}>
+          <span className="gv-al-long">{t('Limiteur : {0}', lim.join(', '))}</span>
+          <span className="gv-al-short">{t('Limiteur : {0}', tn(lim.length, '{0} sortie', '{0} sorties'))}</span>
+        </Badge>
+      )}
     </span>
   );
 }
@@ -355,6 +400,50 @@ function MiniCurve({ cfg, ch, c, color }: { cfg: DeviceConfig; ch: number; c: An
       <path d={d} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
     </svg>
   );
+}
+
+// ------------------------------------------------------------------------- on a computer screen
+// The overview fits the window (Ad's rule: no page scrolls on a computer). The head of each device keeps one line:
+// as long as it runs past its card, its badges take shorter forms (HEAD_FITS steps, see .gv-head[data-fit] in
+// styles.css, the last one lets it wrap). Then, as long as the page runs past the window, the tiles drop what
+// matters least (PAGE_FITS steps, see .gv-page[data-fit]). A step is a word in data-fit ("1 2 3"), so the CSS
+// of a step applies at every step above it. Run after every change that can change a size; most runs find the
+// steps in place and cost two measures. `grow`: only higher steps (for changes that come and go quickly).
+const HEAD_FITS = 7, PAGE_FITS = 5;
+
+function refit(grow = false): void {
+  const page = document.querySelector<HTMLElement>('.gv-page');
+  const main = page?.closest<HTMLElement>('.main');
+  if (!page || !main) return;
+  const heads = [...page.querySelectorAll<HTMLElement>('.gv-head')];
+  if (!matchMedia('(min-width: 1101px)').matches) {
+    for (const el of [page, ...heads]) delete el.dataset.fit;
+    return;
+  }
+  for (const head of heads) settle(head, HEAD_FITS, () => runsPast(head), grow);
+  settle(page, PAGE_FITS, () => main.scrollHeight > main.clientHeight + 0.5, grow);
+}
+
+const stepOf = (el: HTMLElement): number => (el.dataset.fit ? el.dataset.fit.split(' ').length : 0);
+const setStep = (el: HTMLElement, n: number): void => { el.dataset.fit = fitSteps(n); };
+
+/** The lowest step at which `over` is false: up from the current one while it is true, then (unless `grow`) down
+ *  while the step below is enough (higher steps never make a box larger). */
+function settle(el: HTMLElement, max: number, over: () => boolean, grow: boolean): void {
+  let n = Math.min(stepOf(el), max);
+  setStep(el, n);
+  while (n < max && over()) setStep(el, ++n);
+  while (n > 0 && !grow) {
+    setStep(el, n - 1);
+    if (over()) { setStep(el, n); break; }
+    n--;
+  }
+}
+
+/** Whether a child of a one-line row ends past the content box of the row. */
+function runsPast(row: HTMLElement): boolean {
+  const end = row.getBoundingClientRect().right - (Number.parseFloat(getComputedStyle(row).paddingRight) || 0);
+  return [...row.children].some((k) => k.getBoundingClientRect().right > end + 0.5);
 }
 
 /** "DSP 408 · Ethernet 192.168.1.101 · en ligne" (the model only once: "Démo DSP 408 · en ligne"). */
