@@ -126,7 +126,8 @@ Pour piloter en permanence un DSP déjà installé, sans rien lui imposer :
    les 20 presets sans les rappeler, par blocs de 50 octets. Elle s’assure d’abord que le bloc des
    réglages en cours est bien celui des pages lues ; sinon (autre firmware), seuls les noms des
    presets sont repris. La lecture passe après toute modification et recommence si un réglage
-   change pendant qu’elle se fait.
+   change pendant qu’elle se fait. Un preset enregistré ou écrit pendant la lecture la fait
+   reprendre du début : une lecture dépassée n’est jamais publiée, la suivante l’est.
 2. `DeviceProxy` garde le résultat dans la bibliothèque comme « état trouvé » (étiquette
    `etat-trouve`), sans les réglages système : mots de passe et ID restent dans l’appareil.
 3. Toutes les 20 s (`verify`), la session relit le preset actif, les mémoires occupées et la

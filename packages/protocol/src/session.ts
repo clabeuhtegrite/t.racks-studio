@@ -387,7 +387,9 @@ export class DeviceSession extends Emitter<SessionEvents> {
    * Runs in the background after each full read-back: the status stays 'ready' and edits go on
    * meanwhile. Before the memory layout is trusted, the live settings it keeps are compared with the
    * configuration read from the pages; when they differ (another firmware), only the names are known
-   * (state 'partial'). A call during a scan reads everything again once it is over.
+   * (state 'partial'). A call during a scan reads everything again once it is over, and so does a
+   * preset that this session stores or writes meanwhile (the read may have passed its slot, or not know
+   * it holds a preset now): a read overtaken that way is never published, the next one is.
    */
   scan(): Promise<FoundState | null> {
     if (this.scanning) { this.rescan = true; return this.scanning; }
@@ -439,6 +441,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
         }
       }
       if (!trusted) presets.fill(null);
+      if (this.rescan) return null; // out of date already: the next read is published
       const found: FoundState = {
         at: Date.now(), model: m.id, version: this.snap.version, activePreset, live, unit: { model: m.id, system, presets }, presetsRead: trusted,
       };
@@ -478,8 +481,12 @@ export class DeviceSession extends Emitter<SessionEvents> {
     return false;
   }
 
-  /** What was found, with user preset `slot` as this session just stored it (a new object: one handed out stays as it was). */
+  /**
+   * What was found, with user preset `slot` as this session just stored it (a new object: one handed
+   * out stays as it was). A read in progress is done again once it is over (see scan).
+   */
   private foundSlot(slot: number, p: UnitPreset): void {
+    if (this.scanning) this.rescan = true;
     const f = this.found;
     if (!f?.presetsRead) return;
     const presets = f.unit.presets.slice();

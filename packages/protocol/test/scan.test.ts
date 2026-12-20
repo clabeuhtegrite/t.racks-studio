@@ -1,11 +1,13 @@
 // Proxy mode, protocol side: the silent read of everything a DSP holds (settings memory, 0x19), the
 // check against the device itself, changes made elsewhere and the way back to the state found.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CMD, cmd } from '../src/commands.ts';
 import { cloneConfig, defaultConfig, serializeConfig } from '../src/config.ts';
 import {
   configFromRecord, EEPROM_READ_LIMIT, presetRecordAddress, recordOfConfig, sameStoredSettings, storedConfigBytes,
 } from '../src/eeprom.ts';
+import type { NativeUnitFile } from '../src/files.ts';
+import { DeviceProxy, type ProxyHost } from '../src/proxy.ts';
 import { DeviceSession, type ExternalChange, type FoundState, type SessionOptions } from '../src/session.ts';
 import { VirtualDsp } from '../src/sim.ts';
 import { countChanges } from '../src/state.ts';
@@ -181,6 +183,52 @@ describe('scan: everything the device holds, the sound untouched', () => {
     await s.writePresetSlot(9, c, 'Ecrit');
     expect(s.found!.unit.presets[8]!.config.outputs[3].gain).toBe(111);
     expect(before.unit.presets[8]).toBeNull(); // what was handed out before stays as it was
+    await s.close();
+  });
+
+  it('reads everything again when this session stores a preset during the read', async () => {
+    const sim = installed();
+    const s = open(sim);
+    const seen: FoundState[] = [];
+    s.on('found', (f) => { seen.push(f); });
+    const found = nextFound(s);
+    await s.connect(); // the read goes on in the background
+    expect(s.snap.scan?.state).toBe('reading');
+    await s.apply({ t: 'mute', ch: 5, on: true });
+    await s.storePreset(4, 'Pendant'); // a slot this read did not plan to read
+    const f = await found;
+    expect(f.presetsRead).toBe(true);
+    expect(f.unit.presets[3]?.name).toBe('Pendant');
+    expect(f.unit.presets[3]!.config.outputs[1].mute).toBe(true);
+    expect(s.snap.scan).toMatchObject({ state: 'done', presets: 4 });
+    expect(seen).toEqual([f]); // the read overtaken by the store was never published
+    expect(s.found).toBe(f);
+    await s.close();
+  });
+
+  it('proxy mode turned on later keeps the presets stored during the first read', async () => {
+    const sim = installed();
+    const s = open(sim);
+    const saved: NativeUnitFile[] = [];
+    const host: ProxyHost = {
+      save: async (e) => { saved.push(e.data); return { id: `ref${saved.length}`, name: e.name, savedAt: '' }; },
+      load: async (id) => saved[Number(id.slice(3)) - 1],
+      persist: () => { /* nothing to remember here */ },
+    };
+    const proxy = new DeviceProxy({ host, label: () => 'Salle' });
+    const found = nextFound(s);
+    await s.connect();
+    proxy.attach(s);
+    await s.storePreset(3, 'Trois'); // during the read
+    await s.loadPreset(3);
+    await s.apply({ t: 'gain', ch: 4, raw: 200 });
+    await found;
+    expect(proxy.state().found).toMatchObject({ activePreset: 3, presetsRead: true, liveDiffers: 1 });
+    proxy.set(true);
+    await vi.waitFor(() => expect(proxy.reference).not.toBeNull());
+    expect(saved).toHaveLength(1);
+    expect(saved[0].presets[2]?.name).toBe('Trois');
+    expect(saved[0].presets.filter(Boolean).map((p) => p!.slot)).toEqual([1, 2, 3, 7]);
     await s.close();
   });
 });
