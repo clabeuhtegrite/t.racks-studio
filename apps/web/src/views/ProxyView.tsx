@@ -10,7 +10,7 @@ import { externalText, proxyRequest, useProxy } from '../state/proxy.ts';
 import { go, href } from '../state/route.ts';
 import type { DeviceMirror } from '../client/mirror.ts';
 import { downloadFile, stamp } from '../app/files.ts';
-import { Badge, Button, Card, Empty, Note, Progress, Spinner } from '../ui/kit.tsx';
+import { Badge, Button, Card, Empty, FitText, Note, Progress, Spinner } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { presetLabel } from '../ui/format.ts';
 import { locale, t, tm, tn } from '../i18n.tsx';
@@ -115,13 +115,15 @@ function FoundCard({ mirror, st }: { mirror: DeviceMirror; st: ProxyState | null
             <Note tone="warn">{t('Ce DSP ne garde pas ses presets là où t.racks Studio les cherche : seuls leurs noms sont connus. La sauvegarde complète rappellera chaque preset, comme le logiciel Windows.')}</Note>
           )}
           <dl className="kv">
-            <div><dt>{t('Lu le')}</dt><dd>{when(f.at)}{f.presetsRead ? ` · ${t('sans rappeler de preset')}` : ''}</dd></div>
+            <div><dt>{t('Lu le')}</dt><dd>{f.presetsRead ? <FitText forms={[`${when(f.at)} · ${t('sans rappeler de preset')}`, when(f.at)]} /> : when(f.at)}</dd></div>
             <div>
               <dt>{t('Preset actif')}</dt>
-              <dd>
-                <strong>{presetLabel(f.activePreset)}</strong>{' '}{f.activePreset === 0 ? t('(usine)') : `« ${active?.name ?? ''} »`}
+              <dd className="px-active">
+                <span><strong>{presetLabel(f.activePreset)}</strong>{' '}{f.activePreset === 0 ? t('(usine)') : `« ${active?.name ?? ''} »`}</span>
                 {f.liveDiffers !== null && (
-                  <span className="muted"> · {f.liveDiffers === 0 ? t('identique au preset enregistré') : tn(f.liveDiffers, '{0} réglage changé depuis le rappel', '{0} réglages changés depuis le rappel', f.liveDiffers)}</span>
+                  <FitText className="muted" forms={f.liveDiffers === 0
+                    ? [`· ${t('identique au preset enregistré')}`, `· ${t('identique')}`]
+                    : [`· ${tn(f.liveDiffers, '{0} réglage changé depuis le rappel', '{0} réglages changés depuis le rappel', f.liveDiffers)}`, `· ${tn(f.liveDiffers, '{0} réglage changé', '{0} réglages changés', f.liveDiffers)}`]} />
                 )}
               </dd>
             </div>

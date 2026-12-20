@@ -11,7 +11,7 @@ import { DeviceMirror } from '../client/mirror.ts';
 import type { Backend } from '../client/types.ts';
 import { connectDevice, errorText, selectDevice, toast, useApp } from '../state/store.ts';
 import { go } from '../state/route.ts';
-import { Badge, Button, Card, Empty, Toggle } from '../ui/kit.tsx';
+import { Badge, Button, Card, Empty, FitText, Toggle } from '../ui/kit.tsx';
 import { Meter } from '../ui/Meter.tsx';
 import { thresholdMarks } from '../editors/editors.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -19,6 +19,7 @@ import { fmtDb, fmtIsoHz, fmtSigned, P, presetLabel, stateLabel } from '../ui/fo
 import { statusText, statusTone, useLeveler } from '../state/leveler.ts';
 import '../ui/level.css';
 import { channelBlocks, chan, colorOf, labelOf, linkMates, responseOf } from '../ui/channels.tsx';
+import { fitting, sidesOf, textWidth, useFit } from '../ui/fit.ts';
 import { t, tm } from '../i18n.tsx';
 
 export function GlobalView(): React.JSX.Element {
@@ -96,8 +97,10 @@ function DeviceOverview({ mirror, isCurrent }: { mirror: DeviceMirror; isCurrent
   const m = config ? MODELS[config.model] : null;
   const outs = m ? Array.from({ length: m.outputs }, (_, j) => m.inputs + j) : [];
   const allOutMuted = !!config && outs.every((ch) => chan(config, ch).mute);
+  // once a channel of the device has a name, every tile gives the names a line of their own (the tiles stay level)
+  const named = !!config && [...config.inputs, ...config.outputs].some((c, ch) => !!c.name && c.name !== labelOf(config, ch));
   return (
-    <Card className="gv-dev">
+    <Card className={`gv-dev ${named ? 'has-names' : ''}`}>
       <DeviceHead info={info} mirror={mirror} isCurrent={isCurrent}>
         {config && <DeviceFacts cfg={config} mirror={mirror} isCurrent={isCurrent} />}
         {config && (
@@ -117,13 +120,13 @@ function DeviceOverview({ mirror, isCurrent }: { mirror: DeviceMirror; isCurrent
           <section className="gv-set" aria-label={t('Entrées')} style={{ ['--n' as string]: config.inputs.length }}>
             <h3 className="gv-group">{t('Entrées')}</h3>
             <div className="gv-grid">
-              {config.inputs.map((c, i) => <ChannelTile key={i} mirror={mirror} cfg={config} ch={i} c={c} linked={linkMates(config, i).length > 0} canOperate={canOperate} isCurrent={isCurrent} />)}
+              {config.inputs.map((c, i) => <ChannelTile key={i} mirror={mirror} cfg={config} ch={i} c={c} linked={linkMates(config, i).length > 0} canOperate={canOperate} isCurrent={isCurrent} named={named} />)}
             </div>
           </section>
           <section className="gv-set" aria-label={t('Sorties')} style={{ ['--n' as string]: config.outputs.length }}>
             <h3 className="gv-group">{t('Sorties')}</h3>
             <div className="gv-grid">
-              {config.outputs.map((c, j) => <ChannelTile key={j} mirror={mirror} cfg={config} ch={m.inputs + j} c={c} linked={linkMates(config, m.inputs + j).length > 0} canOperate={canOperate} isCurrent={isCurrent} />)}
+              {config.outputs.map((c, j) => <ChannelTile key={j} mirror={mirror} cfg={config} ch={m.inputs + j} c={c} linked={linkMates(config, m.inputs + j).length > 0} canOperate={canOperate} isCurrent={isCurrent} named={named} />)}
             </div>
           </section>
         </div>
@@ -214,10 +217,13 @@ function LiveAlerts({ mirror }: { mirror: DeviceMirror }): React.JSX.Element | n
   );
 }
 
-interface TileProps { mirror: DeviceMirror; cfg: DeviceConfig; ch: number; c: AnyChannel; linked: boolean; canOperate: boolean; isCurrent: boolean }
+interface TileProps { mirror: DeviceMirror; cfg: DeviceConfig; ch: number; c: AnyChannel; linked: boolean; canOperate: boolean; isCurrent: boolean; named: boolean }
 /** Drawn again only when its channel changes: the configuration object is new after every edit, a channel object only after its own. */
 const sameTile = (a: TileProps, b: TileProps): boolean =>
-  a.c === b.c && a.linked === b.linked && a.canOperate === b.canOperate && a.isCurrent === b.isCurrent && a.mirror === b.mirror && a.cfg.delayUnit === b.cfg.delayUnit && a.cfg.model === b.cfg.model;
+  a.c === b.c && a.linked === b.linked && a.canOperate === b.canOperate && a.isCurrent === b.isCurrent && a.mirror === b.mirror && a.cfg.delayUnit === b.cfg.delayUnit && a.cfg.model === b.cfg.model && a.named === b.named;
+
+/** Sizes of a channel name in a tile, in px: the first is the size of .gv-ch-sub; a long name (eight W) takes a smaller one. */
+const NAME_PX = [11.5, 10.5, 9.5];
 
 const ChannelTile = memo(function ChannelTile(p: TileProps): React.JSX.Element {
   const { mirror, cfg, ch, c, linked } = p;
@@ -225,21 +231,36 @@ const ChannelTile = memo(function ChannelTile(p: TileProps): React.JSX.Element {
   const color = colorOf(cfg, ch);
   // active blocks only, in the order of the signal (mute and volume have their own place)
   const blocks = useMemo(() => channelBlocks(cfg, ch).filter((b) => b.on && b.key !== 'mute' && b.key !== 'gain'), [c, cfg.delayUnit]);
+  // each pill stays on one line: the longest of its forms that fits the tile ("Sources A+C+D", else "← A+C+D")
+  const pillsRef = useRef<HTMLDivElement>(null);
+  const forms = useMemo(() => blocks.map((b) => b.forms), [blocks]);
+  const at = useFit(pillsRef, forms, (box, texts) => {
+    const pill = box.querySelector('.pill');
+    return pill ? fitting(pill, texts, box.clientWidth, sidesOf(pill)) : texts.map(() => 0);
+  });
+  // the name on its line: a smaller size when it does not fit the tile at the usual one
+  const name = c.name && c.name !== label ? c.name : '';
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const [size = 0] = useFit(nameRef, p.named && name ? [[name]] : [], (box) => {
+    const perPx = textWidth(box, name) / (Number.parseFloat(getComputedStyle(box).fontSize) || NAME_PX[0]);
+    const i = NAME_PX.findIndex((px) => perPx * px <= box.clientWidth + 0.5);
+    return [i < 0 ? NAME_PX.length - 1 : i];
+  });
   return (
     <div className={`gv-ch ${c.mute ? 'is-muted' : ''}`} style={{ ['--ch' as string]: color }}>
       <div className="gv-ch-head">
         <button type="button" className="gv-ch-name" onClick={() => open(mirror.key, p.isCurrent, 'canal', ch)} title={t('Ouvrir le canal')}>
           <span className="gv-ch-id">{label}{linked && <Icon name="link" size={12} />}</span>
-          <span className="gv-ch-sub">{c.name && c.name !== label ? c.name : ' '}</span>
+          <span ref={nameRef} className="gv-ch-sub" style={size ? { fontSize: `${NAME_PX[size]}px` } : undefined}>{name || ' '}</span>
         </button>
         <Toggle small tone="red" icon="mute" on={c.mute} disabled={!p.canOperate} onChange={(on) => mirror.apply({ t: 'mute', ch, on })} title={c.mute ? t('Canal coupé : touchez pour le rétablir') : t('Couper ce canal')}>{t('Mute')}</Toggle>
       </div>
       <LiveLevel mirror={mirror} ch={ch} output={ch >= MODELS[cfg.model].inputs} label={label} />
-      <div className="gv-vol"><span className="muted" title={t('Volume')}>{t('Volume')}</span><strong>{P.gain.fmt(c.gain)}</strong></div>
+      <div className="gv-vol"><FitText className="muted" forms={[t('Volume'), t('Vol.')]} title={t('Volume')} /><strong>{P.gain.fmt(c.gain)}</strong></div>
       <MiniCurve cfg={cfg} ch={ch} c={c} color={color} />
-      <div className="gv-pills" aria-label={t('Traitements actifs de {0}', label)} title={blocks.map((b) => b.short).join(' · ') || undefined}>
-        {blocks.length ? blocks.map((b) => <span key={b.key} className="pill is-on" title={b.title}>{b.short}</span>)
-          : <span className="small muted">{t('Aucun traitement actif')}</span>}
+      <div ref={pillsRef} className="gv-pills" aria-label={t('Traitements actifs de {0}', label)} title={blocks.map((b) => b.short).join(' · ') || undefined}>
+        {blocks.length ? blocks.map((b, i) => <span key={b.key} className="pill is-on" title={at[i] ? b.short : b.title}>{b.forms[at[i] ?? 0] ?? b.short}</span>)
+          : <FitText className="small muted" forms={[t('Aucun traitement actif'), t('Aucun traitement'), '—']} />}
       </div>
     </div>
   );

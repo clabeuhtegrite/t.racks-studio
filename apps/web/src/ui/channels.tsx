@@ -91,6 +91,8 @@ export interface ChannelBlock {
   info?: string;
   /** label and setting in a few characters ("HP 90 Hz", "Délai 2,10 ms"), for the overview */
   short: string;
+  /** shorter and shorter forms of `short` for a narrow overview tile ("Comp. −10 dB", "Comp."), short first */
+  forms: string[];
   mute?: boolean;
 }
 
@@ -108,33 +110,38 @@ export function channelBlocks(cfg: DeviceConfig, ch: number): ChannelBlock[] {
   const hp = c.hpf.slope > 0 ? freqRawToHz(c.hpf.freq) : null;
   const lp = c.lpf.slope > 0 ? freqRawToHz(c.lpf.freq) : null;
   const xInfo = hp !== null && lp !== null ? `${fmtHzShort(hp)} – ${fmtHzShort(lp)}` : hp !== null ? `HP ${fmtHz(hp)}` : lp !== null ? `LP ${fmtHz(lp)}` : '';
-  const block = (b: Omit<ChannelBlock, 'short'> & { short?: string }): ChannelBlock => ({ ...b, short: b.short ?? (b.info ? `${b.label} ${b.info}` : b.label) });
+  const block = (b: Omit<ChannelBlock, 'short' | 'forms'> & { short?: string; tighter?: string[] }): ChannelBlock => {
+    const { tighter = [], ...rest } = b;
+    const short = b.short ?? (b.info ? `${b.label} ${b.info}` : b.label);
+    return { ...rest, short, forms: [short, ...tighter.filter((f) => f !== short)] };
+  };
   const gain = block({ key: 'gain', id: 'blk-level', label: t('Volume'), title: t('Volume : {0}', P.gain.fmt(c.gain)), on: c.gain !== 280, info: P.gain.fmt(c.gain) });
   const xover = block({
     key: 'xover', id: 'blk-xover', label: t('HP / LP'), title: t('Filtres passe-haut et passe-bas'), on: hp !== null || lp !== null, info: xInfo,
     short: hp !== null && lp !== null ? `HP/LP ${xInfo}` : xInfo || t('HP / LP'),
+    tighter: hp !== null && lp !== null ? ['HP/LP'] : hp !== null ? [`HP ${fmtHzShort(hp)}`, 'HP'] : lp !== null ? [`LP ${fmtHzShort(lp)}`, 'LP'] : [],
   });
-  const peqB = block({ key: 'peq', id: 'blk-peq', label: 'PEQ', title: t('Égaliseur paramétrique'), on: peq > 0, info: tn(peq, '{0} bande', '{0} bandes') });
-  const delay = block({ key: 'delay', id: 'blk-level', label: t('Délai'), title: t('Délai : {0}', delayParam(unit).fmt(c.delay)), on: c.delay > 0, info: delayParam(unit).fmt(c.delay) });
-  const phase = block({ key: 'phase', id: 'blk-level', label: t('Polarité'), title: c.phase ? t('Polarité inversée') : t('Polarité normale'), on: !!c.phase, info: t('inversée'), short: t('Polarité inversée') });
+  const peqB = block({ key: 'peq', id: 'blk-peq', label: 'PEQ', title: t('Égaliseur paramétrique'), on: peq > 0, info: tn(peq, '{0} bande', '{0} bandes'), tighter: [`PEQ ${peq}`, 'PEQ'] });
+  const delay = block({ key: 'delay', id: 'blk-level', label: t('Délai'), title: t('Délai : {0}', delayParam(unit).fmt(c.delay)), on: c.delay > 0, info: delayParam(unit).fmt(c.delay), tighter: [t('Délai')] });
+  const phase = block({ key: 'phase', id: 'blk-level', label: t('Polarité'), title: c.phase ? t('Polarité inversée') : t('Polarité normale'), on: !!c.phase, info: t('inversée'), short: t('Polarité inversée'), tighter: ['Ø'] });
   const mute = block({ key: 'mute', id: 'blk-level', label: t('Mute'), title: c.mute ? t('Canal coupé') : t('Canal actif'), on: c.mute, mute: true });
   if (ch < m.inputs) {
     const i = c as InputChannel;
     const geq = i.geqBypass ? 0 : i.geq.filter((g) => g !== 120).length;
     return [
       gain,
-      block({ key: 'gate', id: 'blk-gate', label: t('Gate'), title: t('Noise gate'), on: i.gate.threshold > 0, info: fmtDb(thrRawToDb(i.gate.threshold), 0) }),
-      block({ key: 'geq', id: 'blk-geq', label: 'GEQ', title: t('Égaliseur graphique 31 bandes'), on: geq > 0, info: tn(geq, '{0} bande', '{0} bandes') }),
+      block({ key: 'gate', id: 'blk-gate', label: t('Gate'), title: t('Noise gate'), on: i.gate.threshold > 0, info: fmtDb(thrRawToDb(i.gate.threshold), 0), tighter: [t('Gate')] }),
+      block({ key: 'geq', id: 'blk-geq', label: 'GEQ', title: t('Égaliseur graphique 31 bandes'), on: geq > 0, info: tn(geq, '{0} bande', '{0} bandes'), tighter: [`GEQ ${geq}`, 'GEQ'] }),
       peqB, xover, delay, phase, mute,
     ];
   }
   const o = c as OutputChannel;
   const src = cfg.inputs.map((_, k) => ((o.route >> k) & 1 ? m.inputLabels[k].slice(2) : '')).filter(Boolean).join('+');
   return [
-    block({ key: 'route', id: 'blk-route', label: t('Sources'), title: src ? t('Entrées mélangées sur cette sortie : {0}', src) : t('Aucune entrée n’arrive sur cette sortie'), on: o.route !== 0, info: src }),
+    block({ key: 'route', id: 'blk-route', label: t('Sources'), title: src ? t('Entrées mélangées sur cette sortie : {0}', src) : t('Aucune entrée n’arrive sur cette sortie'), on: o.route !== 0, info: src, tighter: [`← ${src}`, `← ${src.replace(/\+/g, '')}`] }),
     xover, peqB,
-    block({ key: 'comp', id: 'blk-comp', label: t('Compresseur'), title: t('Compresseur'), on: o.comp.threshold < 220 && o.comp.ratio > 0, info: `${fmtDb(thrRawToDb(o.comp.threshold), 0)} · ${P.ratio.fmt(o.comp.ratio)}`, short: `${t('Comp.')} ${fmtDb(thrRawToDb(o.comp.threshold), 0)} · ${P.ratio.fmt(o.comp.ratio)}` }),
-    block({ key: 'limit', id: 'blk-limit', label: t('Limiteur'), title: t('Limiteur'), on: o.limiter.threshold < 220, info: fmtDb(thrRawToDb(o.limiter.threshold), 0) }),
+    block({ key: 'comp', id: 'blk-comp', label: t('Compresseur'), title: t('Compresseur'), on: o.comp.threshold < 220 && o.comp.ratio > 0, info: `${fmtDb(thrRawToDb(o.comp.threshold), 0)} · ${P.ratio.fmt(o.comp.ratio)}`, short: `${t('Comp.')} ${fmtDb(thrRawToDb(o.comp.threshold), 0)} · ${P.ratio.fmt(o.comp.ratio)}`, tighter: [`${t('Comp.')} ${fmtDb(thrRawToDb(o.comp.threshold), 0)}`, t('Comp.')] }),
+    block({ key: 'limit', id: 'blk-limit', label: t('Limiteur'), title: t('Limiteur'), on: o.limiter.threshold < 220, info: fmtDb(thrRawToDb(o.limiter.threshold), 0), tighter: [`${t('Lim.')} ${fmtDb(thrRawToDb(o.limiter.threshold), 0)}`, t('Lim.')] }),
     delay, phase, gain, mute,
   ];
 }

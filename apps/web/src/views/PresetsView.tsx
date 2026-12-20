@@ -63,7 +63,7 @@ export function PresetsView(): React.JSX.Element {
               <p className="small muted">{t('Les réglages modifiés depuis le rappel ne sont mémorisés qu’après « Enregistrer ».')}</p>
             </div>
             <div className="row wrap">
-              <Button small icon="edit" disabled={!canEdit} onClick={async () => {
+              <Button small icon="edit" className="btn-rename" title={t('Renommer')} disabled={!canEdit} onClick={async () => {
                 const v = await promptDialog({ title: t('Nom du preset en cours'), label: t('Nom (14 caractères)'), value: config.presetName, maxLength: 14, ok: t('Renommer') });
                 if (v !== null) mirror.apply({ t: 'presetName', name: v });
               }}>{t('Renommer')}</Button>
@@ -77,10 +77,10 @@ export function PresetsView(): React.JSX.Element {
       <Card className="pr-mem" title={t('Mémoires de l’appareil')} subtitle={t('F00 est le réglage d’usine ; U01 à U20 sont les mémoires utilisateur (une mémoire vide contient le réglage d’usine). Rappeler remplace tous les réglages en cours.')}>
         <div className="presets">
           {presets.map((p) => (
-            <div key={p.slot} className={`preset ${p.slot === snap.activePreset ? 'is-on' : ''} ${p.user || p.slot === 0 ? '' : 'is-empty'}`}>
+            <div key={p.slot} className={`preset ${p.slot === snap.activePreset ? 'is-on' : ''} ${p.user || p.slot === 0 ? '' : 'is-empty'}`} aria-current={p.slot === snap.activePreset ? 'true' : undefined}>
               <span className="preset-num">{presetLabel(p.slot)}</span>
               <span className="preset-name">{p.slot === 0 ? t('Réglage d’usine') : p.user ? p.name || t('Sans nom') : t('Vide')}</span>
-              {p.slot === snap.activePreset && <Badge tone="accent">{t('en cours')}</Badge>}
+              {p.slot === snap.activePreset && <Badge tone="accent" title={t('en cours')}>{t('en cours')}</Badge>}
               <div className="preset-actions">
                 <Button small icon="play" disabled={!canOperate} onClick={() => recall(p.slot)} title={t('Rappeler {0}', presetLabel(p.slot))}>{t('Rappeler')}</Button>
               </div>

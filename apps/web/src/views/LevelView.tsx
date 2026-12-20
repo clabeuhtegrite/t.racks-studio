@@ -13,7 +13,7 @@ import {
   adviceOf, fmtDuration, levelerRequest, statusText, statusTone, useLeveler, useLevelerHistory, useLiveLevel, type Advice,
 } from '../state/leveler.ts';
 import { go } from '../state/route.ts';
-import { Badge, Button, Card, Empty, HintIcon, Note, ParamRow, Segmented, Spinner, Toggle } from '../ui/kit.tsx';
+import { Badge, Button, Card, Empty, FitText, HintIcon, Note, ParamRow, Segmented, Spinner, Toggle } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { LevelMeter } from '../ui/LevelMeter.tsx';
 import { LevelHistory, LevelTable } from '../ui/LevelHistory.tsx';
@@ -162,9 +162,9 @@ function NowCard({ mirror, st, config, operate }: { mirror: DeviceMirror; st: Le
         <LevelMeter st={st} level={live} label={t('Niveau des entrées suivies')} showState />
         <dl className="lv-figures">
           <div><dt>{t('Moyenne')}</dt><dd>{levelOrDash(st.average)}</dd></div>
-          <div><dt>{t('Passages forts')}</dt><dd>{levelOrDash(st.loud)}</dd></div>
+          <div><dt><FitText forms={[t('Passages forts'), t('Forts')]} /></dt><dd>{levelOrDash(st.loud)}</dd></div>
           <div><dt>{t('Correction')}</dt><dd>{`${fmtSigned(st.correction)} dB`}</dd></div>
-          <div><dt>{t('Corrections (1 h)')}</dt><dd>{`${st.writes} / ${budget}`}</dd></div>
+          <div><dt><FitText forms={[t('Corrections (1 h)'), t('Corr. (1 h)')]} /></dt><dd>{`${st.writes} / ${budget}`}</dd></div>
         </dl>
       </div>
       <div className="lv-now-notes">
@@ -219,7 +219,7 @@ function AutoCard(p: {
                 className={`chip ${on ? 'is-on' : ''}`} style={{ ['--ch' as string]: colorOf(config, i) }} onClick={() => toggleInput(i)}
               >
                 <span className="chip-id">{on && <Icon name="check" size={12} />}{labelOf(config, i)}</span>
-                <span className="chip-name">{name && name !== labelOf(config, i) ? name : ' '}</span>
+                <FitText className="chip-name" forms={name && name !== labelOf(config, i) ? [name, ' '] : [' ']} />
               </button>
             );
           })}
@@ -256,7 +256,7 @@ function NightFigures({ sum }: { sum: NightSummary }): React.JSX.Element {
         <dt>{t('Dans la zone')}</dt><dd>{judged ? percent(sum.inZone, judged) : '—'}</dd>
       </div>
       <div><dt>{t('Corrections')}</dt><dd>{sum.steps.toLocaleString(locale())}</dd></div>
-      <div><dt>{t('Plage de correction')}</dt><dd>{`${fmtSigned(sum.minCorrection)} / ${fmtSigned(sum.maxCorrection)} dB`}</dd></div>
+      <div><dt><FitText forms={[t('Plage de correction'), t('Plage')]} /></dt><dd>{`${fmtSigned(sum.minCorrection)} / ${fmtSigned(sum.maxCorrection)} dB`}</dd></div>
       <div><dt>{t('Saturation')}</dt><dd>{sum.clip ? fmtDuration(sum.clip) : t('aucune')}</dd></div>
       <div><dt>{t('Limiteurs')}</dt><dd>{sum.limit ? fmtDuration(sum.limit) : t('jamais')}</dd></div>
     </dl>

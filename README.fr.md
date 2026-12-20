@@ -215,7 +215,7 @@ npm test                      # tests : protocole, conformité au firmware, pont
 npm run typecheck
 npm run dev:bridge            # un pont avec ses propres données (.dev/), puis dans un autre terminal :
 npm run dev                   # l’interface avec rechargement à chaud, sur http://localhost:5173
-node apps/web/e2e/flows.cjs   # 48 vérifications de bout en bout dans un navigateur (Playwright, pont lancé)
+node apps/web/e2e/flows.cjs   # 53 vérifications de bout en bout dans un navigateur (Playwright, pont lancé)
 ```
 
 | Dossier | |

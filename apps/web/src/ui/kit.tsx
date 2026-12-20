@@ -5,6 +5,7 @@ import { Icon, type IconName } from './icons.tsx';
 import type { Param } from './format.ts';
 import { Slider } from './Slider.tsx';
 import { t } from '../i18n.tsx';
+import { fitting, textWidth, useFit } from './fit.ts';
 
 export function Button(p: {
   children?: ReactNode; onClick?: () => void; icon?: IconName; kind?: 'primary' | 'ghost' | 'danger' | 'plain';
@@ -56,18 +57,50 @@ export function Segmented<T extends string | number>(p: { value: T; options: { v
   );
 }
 
-export function Select<T extends string | number>(p: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean; label: string; className?: string }): React.JSX.Element {
+/** room the native arrow of a select takes inside its content box */
+const SELECT_ARROW = 22;
+
+/**
+ * A list. An option may also give shorter labels (`fit`, longest first): when its full label does not fit the width
+ * of the list, every option switches to the same shorter form, so the chosen one is never cut.
+ */
+export function Select<T extends string | number>(p: { value: T; options: { value: T; label: string; fit?: string[] }[]; onChange: (v: T) => void; disabled?: boolean; label: string; className?: string }): React.JSX.Element {
+  const ref = useRef<HTMLSelectElement>(null);
+  const forms = p.options.some((o) => o.fit?.length) ? p.options.map((o) => [o.label, ...(o.fit ?? [])]) : [];
+  const [level = 0] = useFit(ref, forms, (box, texts) => {
+    const cs = getComputedStyle(box);
+    const room = box.clientWidth - (Number.parseFloat(cs.paddingLeft) || 0) - (Number.parseFloat(cs.paddingRight) || 0) - SELECT_ARROW;
+    const depth = Math.max(1, ...texts.map((f) => f.length));
+    for (let k = 0; k < depth; k++) if (texts.every((f) => textWidth(box, f[Math.min(k, f.length - 1)]) <= room + 0.5)) return [k];
+    return [depth - 1];
+  });
   return (
     <select
-      className={`select ${p.className ?? ''}`} aria-label={p.label} value={String(p.value)} disabled={p.disabled}
+      ref={ref} className={`select ${p.className ?? ''}`} aria-label={p.label} value={String(p.value)} disabled={p.disabled}
       onChange={(e) => {
         const o = p.options.find((x) => String(x.value) === e.target.value);
         if (o) p.onChange(o.value);
       }}
     >
-      {p.options.map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
+      {p.options.map((o) => {
+        const forms = [o.label, ...(o.fit ?? [])];
+        const text = forms[Math.min(level, forms.length - 1)];
+        return <option key={String(o.value)} value={String(o.value)} title={text === o.label ? undefined : o.label}>{text}</option>;
+      })}
     </select>
   );
+}
+
+/**
+ * A text kept on one line: the longest of its forms (longest first) that fits the width its box is given. The box
+ * must take its width from the layout, never from its text (a block, a grid cell, a flex item that grows from 0),
+ * or it would never find room again for a longer form. The full text is the tooltip while a shorter form shows.
+ */
+export function FitText({ forms, className, title }: { forms: string[]; className?: string; title?: string }): React.JSX.Element {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [at = 0] = useFit(ref, [forms], (box, texts) => fitting(box, texts, box.clientWidth, 0));
+  const shown = forms[Math.min(at, forms.length - 1)] ?? '';
+  return <span ref={ref} className={`fit ${className ?? ''}`} title={title ?? (shown === forms[0] ? undefined : forms[0])}>{shown}</span>;
 }
 
 /** (i) with the explanation as a tooltip, shown instead of the explanation where a page is laid out to fit a computer screen. */

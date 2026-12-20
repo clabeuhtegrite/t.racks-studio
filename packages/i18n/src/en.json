@@ -1141,5 +1141,15 @@
  "Correction : {0}": "Correction: {0}",
  "Aller à": "Go to",
  "Les changements faits ailleurs (façade, autre logiciel, autre liaison) sont relus toutes les 20 secondes.": "Changes made elsewhere (front panel, other software, other link) are read back every 20 seconds.",
- "Faits sur le DSP par sa façade, un autre logiciel ou une autre liaison, puis repris ici.": "Made on the DSP from its front panel, other software or another link, then taken over here."
+ "Faits sur le DSP par sa façade, un autre logiciel ou une autre liaison, puis repris ici.": "Made on the DSP from its front panel, other software or another link, then taken over here.",
+ "Vol.": "Vol.",
+ "Aucun traitement": "No processing",
+ "Adresse pour les autres écrans": "Address for the other screens",
+ "Adresse": "Address",
+ "Sonder aussi chaque adresse du réseau local": "Also probe every address of the local network",
+ "Vitesse du son : {0} m/s": "Speed of sound: {0} m/s",
+ "Forts": "Loud",
+ "Corr. (1 h)": "Corr. (1 h)",
+ "Plage": "Range",
+ "identique": "identical"
 }

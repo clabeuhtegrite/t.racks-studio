@@ -1,9 +1,10 @@
 // Parcours de bout en bout dans un vrai navigateur : deux écrans (ordinateur et téléphone) sur le
-// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 48 vérifications
+// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 53 vérifications
 // (connexion et déconnexion, synchronisation, annuler / rétablir, égaliseur, noms, liaisons,
 // presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
 // gain automatique, sa pause et l'écran DJ, marge avant le limiteur, mode proxy et retour à
-// l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement).
+// l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement,
+// libellés jamais coupés ni sur deux lignes, même en 1180 et 1280 px).
 //
 //   npm start -- --data "$(mktemp -d)"        # un pont neuf, sans appareil mémorisé
 //   node apps/web/e2e/flows.cjs [adresse] [--appareils liste] [--lent n] [--captures dossier]
@@ -373,6 +374,112 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   await wait(1500);
   ok('télécommande : rappel d’U01 après confirmation', (await B.locator('.toast', { hasText: 'Preset U01 rappelé' }).count()) === 1 && (await B.locator('.rc-cur').innerText()).includes('U01'));
   if (SHOTS) await B.screenshot({ path: `${SHOTS}/flow-remote-phone.png` });
+
+  // 24. narrow computer: each label stays on one line and nothing is cut (Out1 of the 408 fed by its four inputs,
+  // polarity inverted and named with eight W, the widest name the DSP takes: the longest texts of an overview
+  // tile; the slope list of a crossover; then, Out1 named MONITEUR, every label and every list of the pages at 1280 px)
+  await A.evaluate(() => { location.hash = '#/matrice'; });
+  await wait(1200);
+  const cells = ['InB', 'InC', 'InD'].map((i) => A.locator(`.mx-btn[title="${i} → Out1"]`));
+  for (const c of cells) { await c.click(); await wait(250); }
+  await A.evaluate(() => { location.hash = '#/canal/4'; });
+  await wait(1200);
+  await A.getByRole('button', { name: 'Polarité normale' }).click();
+  await wait(600);
+  await A.getByRole('button', { name: 'Renommer' }).first().click();
+  await A.getByRole('textbox', { name: 'Nom (8 caractères)' }).fill('WWWWWWWW');
+  await A.getByRole('button', { name: 'Renommer' }).last().click();
+  await wait(600);
+  await A.setViewportSize({ width: 1180, height: 720 });
+  await A.evaluate(() => { location.hash = '#/vue'; });
+  await wait(2500);
+  const pills = await A.evaluate(() => [...document.querySelectorAll('.gv-pills .pill')].map((p) => {
+    const box = p.parentElement.getBoundingClientRect(), r = p.getBoundingClientRect();
+    return { text: p.textContent, oneLine: r.height <= 19, inside: r.right <= box.right + 0.5 && p.scrollWidth <= p.clientWidth + 1 };
+  }));
+  const bad = pills.filter((p) => !p.oneLine || !p.inside).map((p) => p.text);
+  ok('vue globale étroite : chaque traitement tient sur une ligne, sans être coupé', pills.length > 0 && bad.length === 0, bad.join(', '));
+  const out1Pills = await A.locator('.gv-dev').first().locator('.gv-ch').nth(4).locator('.pill').allInnerTexts();
+  ok('vue globale étroite : les entrées de Out1 en forme courte', out1Pills.some((x) => /^← A\+?B\+?C\+?D$/.test(x)) && out1Pills.includes('Ø'), out1Pills.join(' | '));
+  const whole = await A.evaluate(() => {
+    const texts = [...document.querySelectorAll('.gv-ch-sub, .gv-vol .fit')].filter((e) => e.textContent.trim());
+    return { names: texts.filter((e) => e.matches('.gv-ch-sub')).map((e) => e.textContent), cut: texts.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent) };
+  });
+  ok('vue globale étroite : noms des canaux (huit W) et volumes en entier', whole.names.includes('WWWWWWWW') && whole.cut.length === 0, whole.cut.join(', ') || whole.names.join(', '));
+  await A.setViewportSize({ width: 1280, height: 720 });
+  await A.evaluate(() => { location.hash = '#/canal/4'; });
+  await wait(1500);
+  const slope = await A.evaluate(() => {
+    const s = document.querySelector('select[aria-label^="Pente"]');
+    if (!s) return null;
+    const cs = getComputedStyle(s), cv = document.createElement('canvas').getContext('2d');
+    cv.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const text = s.selectedOptions[0].text;
+    return { text, fits: cv.measureText(text).width <= s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16 };
+  });
+  ok('canal en 1280 px : la pente tient dans sa liste', !!slope && slope.fits, slope ? slope.text : 'liste introuvable');
+  // a long name of real life (eight capitals) for the pages that follow
+  await A.getByRole('button', { name: 'Renommer' }).first().click();
+  await A.getByRole('textbox', { name: 'Nom (8 caractères)' }).fill('MONITEUR');
+  await A.getByRole('button', { name: 'Renommer' }).last().click();
+  await wait(600);
+  // every label on one line and whole, every list showing its choice whole (explanations and table cells may wrap)
+  const labelIssues = () => A.evaluate(() => {
+    const res = [];
+    const cv = document.createElement('canvas').getContext('2d');
+    const shown = (el) => {
+      for (let a = el, k = 0; a && k < 4; a = a.parentElement, k++) {
+        if (getComputedStyle(a).display === 'contents') continue;
+        const b = a.getBoundingClientRect();
+        if (b.width <= 2 || b.height <= 2) return false;
+      }
+      return getComputedStyle(el).visibility !== 'hidden';
+    };
+    for (const s of document.querySelectorAll('select')) {
+      if (!shown(s)) continue;
+      const cs = getComputedStyle(s);
+      cv.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const text = s.selectedOptions[0] ? s.selectedOptions[0].text : '';
+      if (!text.trim() || cv.measureText(text).width > s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16) res.push(`liste « ${s.getAttribute('aria-label')} » : « ${text} »`);
+    }
+    const hosts = 'button, a, label, th, h1, h2, h3, h4, .pill, .chip, .badge, .prow-label, .gv-ch-head, .gv-vol, .gv-db, dt, dd, [role=tab], .nav-link, .fit, .field-hint';
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      const text = n.textContent.trim();
+      const el = n.parentElement;
+      if (text.length < 2 || !el || !shown(el) || el.closest('p, td, .note, .sr-only, .modal, [role=dialog], .toast')) continue;
+      const host = el.closest(hosts);
+      if (!host) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const rects = [...r.getClientRects()].filter((x) => x.width > 0.5);
+      const tops = [];
+      for (const x of rects) if (!tops.some((y) => Math.abs(y - x.top) < x.height / 2)) tops.push(x.top);
+      let cut = false;
+      for (let a = el, k = 0; k < 3 && a; k++, a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if ((cs.overflowX === 'hidden' || cs.textOverflow === 'ellipsis') && a.scrollWidth > a.clientWidth + 1) { cut = true; break; }
+      }
+      const hb = host.getBoundingClientRect();
+      const out = rects.some((x) => x.right > hb.right + 1 || x.left < hb.left - 1);
+      if (tops.length > 1 || cut || out) res.push(`« ${text.slice(0, 40)} » ${tops.length > 1 ? 'sur deux lignes' : cut ? 'coupé' : 'déborde'}`);
+    }
+    return [...new Set(res)];
+  });
+  const cutLabels = [];
+  for (const r of ['vue', 'console', 'canal/0', 'canal/4', 'niveau', 'geq', 'dynamique', 'delais', 'matrice', 'presets', 'bibliotheque', 'appareil', 'outils/filtrage', 'outils/calculs', 'outils/trames', 'connexion', 'proxy', 'telecommande']) {
+    await A.evaluate((h) => { location.hash = h; }, '#/' + r);
+    await wait(900);
+    for (const i of await labelIssues()) cutLabels.push(`${r} ${i}`);
+  }
+  ok('ordinateur 1280 px : aucun libellé coupé ni sur deux lignes, chaque liste montre son choix', cutLabels.length === 0, cutLabels.slice(0, 8).join(' ; '));
+  await A.evaluate(() => { location.hash = '#/canal/4'; });
+  await wait(1200);
+  await A.getByRole('button', { name: 'Polarité inversée' }).click();
+  await A.setViewportSize({ width: 1536, height: 864 });
+  await A.evaluate(() => { location.hash = '#/matrice'; });
+  await wait(1200);
+  for (const c of cells) { await c.click(); await wait(250); }
 
   // 14. on the computer each page fits the screen: nothing to scroll, down or sideways
   const scrolls = [];
