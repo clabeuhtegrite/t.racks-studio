@@ -76,6 +76,15 @@ anglais ou allemand, et garde chaque menu, dialogue et réglage du logiciel Wind
   ([compte rendu](docs/gain-auto-sets-reels.md)). Un écran DJ plein écran dit quand toucher au gain
   de la table et met le gain automatique en pause 5 minutes (scratch, micro) ; le bilan de la soirée
   est gardé au redémarrage, avec le compte des écritures dans la mémoire du DSP.
+- **Mode proxy** pour un DSP déjà installé et réglé : t.racks Studio lit tout ce qu’il contient, ses
+  20 presets compris, sans rien changer au son (les presets sont lus dans sa mémoire, sans être
+  rappelés), garde cet « état trouvé » dans la bibliothèque, reprend les changements faits ailleurs
+  (logiciel Windows, autre liaison) et se reconnecte tout seul après une coupure ou un redémarrage du
+  pont : il pilote le DSP en permanence, gain automatique compris. Un bouton le remet dans l’état
+  trouvé.
+- **Compagnon téléphone et tablette** : un QR code affiché sur l’ordinateur ouvre, sur un téléphone ou
+  une tablette du même réseau, l’écran **Télécommande** (volumes, mutes, presets et gain automatique
+  en gros boutons) ou l’application complète.
 - Fonctionne sur un Raspberry Pi branché au réseau de la salle.
 
 ![La vue globale : niveaux, volumes, mutes et traitements actifs de chaque canal, avec le compresseur et le limiteur en action](docs/screenshots/fr/overview.png)
@@ -112,6 +121,11 @@ souvient : on s’y connecte et on s’en déconnecte depuis cet écran.
 | **Ethernet** | recherche sur le réseau, ou adresse IP du DSP (192.168.1.101 d’origine) |
 | **USB** | un DSP branché sur l’ordinateur où tourne le pont |
 | **RS&#8209;232 / RS&#8209;485** | par un adaptateur série (`COM3` sous Windows, `/dev/ttyUSB0` sous Linux) ; plusieurs DSP sur un même bus RS-485 se distinguent par leur ID |
+
+Pour un DSP déjà réglé et en service, laissez cochée la case **Mode proxy** en l’ajoutant :
+t.racks Studio reprend ses réglages tels quels, sans rien lui envoyer, et la page **Mode proxy**
+montre ce qu’il a trouvé. Le bouton QR code de la barre du haut ouvre t.racks Studio sur un
+téléphone ou une tablette.
 
 ### Options
 
@@ -201,7 +215,7 @@ npm test                      # tests : protocole, conformité au firmware, pont
 npm run typecheck
 npm run dev:bridge            # un pont avec ses propres données (.dev/), puis dans un autre terminal :
 npm run dev                   # l’interface avec rechargement à chaud, sur http://localhost:5173
-node apps/web/e2e/flows.cjs   # 41 vérifications de bout en bout dans un navigateur (Playwright, pont lancé)
+node apps/web/e2e/flows.cjs   # 48 vérifications de bout en bout dans un navigateur (Playwright, pont lancé)
 ```
 
 | Dossier | |

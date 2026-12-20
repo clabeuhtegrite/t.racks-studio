@@ -3,6 +3,7 @@
 // pointing at the remote screen or at the whole app.
 
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getState, toast, useApp } from '../state/store.ts';
 import { encodeQr, qrPath } from './qr.ts';
 import { Button, Modal, Note, Segmented } from './kit.tsx';
@@ -20,13 +21,16 @@ const rank = (u: string): number => {
 
 /**
  * Addresses where another screen reaches this bridge: the address of this page when other screens can
- * open it too, otherwise the bridge's addresses on the local network. Empty in browser mode.
+ * open it too (then the bridge's own addresses as a fallback: a phone may not know a name such as
+ * raspberrypi.local), otherwise the bridge's addresses on the local network. Empty in browser mode.
  */
 export function shareBases(): string[] {
   const { mode, served, backend } = getState();
   if (mode !== 'bridge') return [];
-  if (served && !LOCAL_HOST.test(window.location.hostname)) return [`${window.location.origin}${window.location.pathname}`];
-  return (backend?.urls ?? []).filter((u) => !LOCAL_HOST.test(hostOf(u))).sort((a, b) => rank(a) - rank(b));
+  const lan = (backend?.urls ?? []).filter((u) => !LOCAL_HOST.test(hostOf(u))).sort((a, b) => rank(a) - rank(b));
+  const here = window.location.hostname;
+  if (served && !LOCAL_HOST.test(here)) return [`${window.location.origin}${window.location.pathname}`, ...lan.filter((u) => hostOf(u) !== here)];
+  return lan;
 }
 
 type Target = 'remote' | 'app';
@@ -40,7 +44,8 @@ export function ShareButton({ withText = false }: { withText?: boolean }): React
       <Button small icon="qr" kind={withText ? 'plain' : 'ghost'} title={label} className="share-btn" onClick={() => setOpen(true)}>
         {withText ? t('QR code pour téléphone et tablette') : undefined}
       </Button>
-      {open && <QrShare onClose={() => setOpen(false)} />}
+      {/* out of the top bar, whose blur would hold a fixed window inside it */}
+      {open && createPortal(<QrShare onClose={() => setOpen(false)} />, document.body)}
     </>
   );
 }

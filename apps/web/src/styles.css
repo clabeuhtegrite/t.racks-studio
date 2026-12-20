@@ -1315,6 +1315,9 @@ button.choice-item:hover { border-color: var(--accent); }
   .ch-page .geq-f { font-size: 9.5px; }
 }
 /* short PC screens: the menu gets tighter before anything else */
+@media (min-width: 1101px) and (max-height: 800px) {
+  .rail .nav-link { padding-top: 6px; padding-bottom: 6px; }
+}
 @media (min-width: 1101px) and (max-height: 760px) {
   .rail .nav-link { padding-top: 5px; padding-bottom: 5px; }
   .nav-group { margin: 7px 12px 1px; }
@@ -1327,10 +1330,16 @@ button.choice-item:hover { border-color: var(--accent); }
 @media (min-width: 1101px) and (max-height: 660px) {
   .gv-pills { max-height: 18px; }
 }
+@media (min-width: 1101px) and (max-height: 712px) {
+  .rail .nav-link { padding-top: 4px; padding-bottom: 4px; }
+}
+@media (min-width: 1101px) and (max-height: 684px) {
+  .rail .nav-link { padding-top: 3px; padding-bottom: 3px; }
+}
 @media (min-width: 1101px) and (max-height: 620px) {
   .gv-pills { display: none; }
 }
-@media (min-width: 1101px) and (max-height: 640px) {
+@media (min-width: 1101px) and (max-height: 660px) {
   .rail .nav-group { height: 1px; margin: 4px 10px; overflow: hidden; color: transparent; background: var(--border); }
   .rail > .nav-group:first-child { display: none; }
 }

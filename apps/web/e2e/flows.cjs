@@ -1,9 +1,9 @@
 // Parcours de bout en bout dans un vrai navigateur : deux écrans (ordinateur et téléphone) sur le
-// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 41 vérifications
+// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 48 vérifications
 // (connexion et déconnexion, synchronisation, annuler / rétablir, égaliseur, noms, liaisons,
 // presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
-// gain automatique, sa pause et l'écran DJ, marge avant le limiteur, pages d'ordinateur sans
-// défilement).
+// gain automatique, sa pause et l'écran DJ, marge avant le limiteur, mode proxy et retour à
+// l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement).
 //
 //   npm start -- --data "$(mktemp -d)"        # un pont neuf, sans appareil mémorisé
 //   node apps/web/e2e/flows.cjs [adresse] [--appareils liste] [--lent n] [--captures dossier]
@@ -311,9 +311,72 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   await wait(400);
   ok('assistant de filtrage : chaque voie a sa sortie, « Appliquer » revient', await applyXo.isEnabled());
 
+  // 19. proxy mode on the 408: everything it holds read without recalling a preset, kept in the library
+  await A.evaluate(() => { location.hash = '#/proxy'; });
+  await wait(1200);
+  await A.getByRole('button', { name: 'Activer le mode proxy' }).click();
+  const kept = A.locator('dt', { hasText: 'Gardé dans la bibliothèque' });
+  await kept.waitFor({ timeout: 30000 * FACTOR }).catch(() => {});
+  ok('mode proxy : tout le DSP lu sans rappeler de preset, état trouvé gardé dans la bibliothèque',
+    (await kept.isVisible()) && (await A.locator('.px-found').innerText()).includes('sans rappeler de preset'));
+
+  // 20. QR code for the phones: the remote screen of this device, at an address of the network
+  await A.getByRole('button', { name: 'Ouvrir sur un téléphone ou une tablette' }).first().click();
+  await wait(600);
+  const qrUrl = await A.locator('.qr-url code').innerText().catch(() => '');
+  ok('QR code : adresse de l’écran télécommande de cet appareil', (await A.locator('svg.qr').isVisible()) && /^https?:\/\/[^/]+\/#\/telecommande\/./.test(qrUrl), qrUrl);
+  await A.keyboard.press('Escape');
+
+  // 21. the phone opens it: a volume and a mute in big buttons, seen on the computer's console
+  await B.evaluate((h) => { location.hash = h; }, qrUrl.slice(qrUrl.indexOf('#')));
+  await wait(2000);
+  const rcOut3 = B.locator('.rc-ch').filter({ hasText: 'Out3' });
+  const dbOf = (s) => Number(s.replace('−', '-').replace(',', '.').replace(/[^\d.-]/g, ''));
+  const rcBefore = await rcOut3.locator('.rc-db').innerText().catch(() => '');
+  const muteBefore = await rcOut3.getByRole('button', { name: 'Mute' }).getAttribute('aria-pressed').catch(() => null);
+  await rcOut3.getByRole('button', { name: 'Monter Out3 de 1 dB' }).click();
+  await wait(300);
+  await rcOut3.getByRole('button', { name: 'Monter Out3 de 1 dB' }).click();
+  await wait(800);
+  await A.evaluate(() => { location.hash = '#/console'; });
+  await wait(1200);
+  const rcAfter = await rcOut3.locator('.rc-db').innerText().catch(() => '');
+  ok('télécommande : +1 dB deux fois sur Out3, vu sur l’ordinateur',
+    Math.abs(dbOf(rcAfter) - dbOf(rcBefore) - 2) < 0.05 && (await field(A, 'Volume Out3').inputValue()) === rcAfter, `${rcBefore} → ${rcAfter}`);
+  await rcOut3.getByRole('button', { name: 'Mute' }).click();
+  await wait(800);
+  const strip3 = A.locator('.strip').filter({ hasText: 'Out3' });
+  ok('télécommande : mute d’Out3, vu sur la console de l’ordinateur',
+    (await strip3.getByRole('button', { name: 'Mute' }).getAttribute('aria-pressed')) === String(muteBefore !== 'true'));
+
+  // 22. back to the state found: Out3 gets its volume and its mute back
+  await A.evaluate(() => { location.hash = '#/proxy'; });
+  await wait(1000);
+  await A.getByRole('button', { name: 'Revenir à cet état' }).click();
+  await A.locator('.modal').getByRole('button', { name: 'Revenir à cet état' }).click();
+  await wait(2500);
+  const restored = await rcOut3.locator('.rc-db').innerText().catch(() => '');
+  ok('mode proxy : retour à l’état trouvé (volume et mute d’Out3 remis)',
+    restored === rcBefore && (await rcOut3.getByRole('button', { name: 'Mute' }).getAttribute('aria-pressed')) === muteBefore
+      && (await A.locator('.toast', { hasText: 'État trouvé remis' }).count()) === 1, restored);
+  await A.evaluate(() => { location.hash = '#/bibliotheque'; });
+  await wait(1200);
+  ok('bibliothèque : l’état trouvé y est, avec son badge', (await A.locator('.lib-item').filter({ has: A.locator('.badge', { hasText: 'État trouvé' }) }).count()) === 1);
+
+  // 23. the phone switches to the other device and recalls U01 after a confirmation
+  const other = await B.evaluate(() => { const s = document.querySelector('.rc-select'); return s ? [...s.options].find((o) => o.value && o.value !== s.value)?.value ?? '' : ''; });
+  await B.selectOption('.rc-select', other);
+  await wait(2000);
+  await B.locator('.rc-preset', { hasText: 'U01' }).click();
+  await wait(400);
+  await B.locator('.modal').getByRole('button', { name: 'Rappeler' }).click();
+  await wait(1500);
+  ok('télécommande : rappel d’U01 après confirmation', (await B.locator('.toast', { hasText: 'Preset U01 rappelé' }).count()) === 1 && (await B.locator('.rc-cur').innerText()).includes('U01'));
+  if (SHOTS) await B.screenshot({ path: `${SHOTS}/flow-remote-phone.png` });
+
   // 14. on the computer each page fits the screen: nothing to scroll, down or sideways
   const scrolls = [];
-  for (const r of ['vue', 'console', 'canal/0', 'canal/4', 'niveau', 'dynamique', 'delais', 'matrice', 'presets', 'appareil/general', 'outils/filtrage', 'connexion']) {
+  for (const r of ['vue', 'console', 'canal/0', 'canal/4', 'niveau', 'dynamique', 'delais', 'matrice', 'presets', 'appareil/general', 'outils/filtrage', 'connexion', 'proxy', 'telecommande']) {
     await A.evaluate((h) => { location.hash = h; }, '#/' + r);
     await wait(700);
     const over = await A.evaluate(() => {

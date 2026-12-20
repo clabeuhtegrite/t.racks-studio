@@ -43,7 +43,8 @@ virtuel appliquent toujours les modifications de la même façon que le firmware
 | `config.ts` | configuration complète ↔ image binaire de 928 / 1448 octets, aller-retour à l’octet près |
 | `state.ts` | les « actions » d’édition, les commandes qu’elles envoient et leur effet sur la configuration (liaisons, copie) |
 | `links.ts` | groupes de canaux liés, calculés comme le firmware |
-| `session.ts` | `DeviceSession` : connexion, file d’attente des commandes, lecture complète, presets, sauvegarde et restauration, verrouillage, PTS, réseau, vumètres |
+| `session.ts` | `DeviceSession` : connexion, file d’attente des commandes, lecture complète (presets compris, sans changer le son), presets, sauvegarde et restauration, verrouillage, PTS, réseau, vumètres, suivi des changements faits ailleurs |
+| `eeprom.ts` | plan de la mémoire de réglages : les 20 presets et les réglages en cours, lus avec `0x19` |
 | `rpc.ts` | appels qu’un écran peut demander, avec vérification de chaque argument et des droits (administrateur, opérateur) |
 | `files.ts` | fichiers du logiciel Windows (`.prs`, `.unt`) et format JSON de t.racks Studio |
 | `filters.ts` | réponse en amplitude et en phase des égaliseurs et des filtres (courbes) |
@@ -51,6 +52,7 @@ virtuel appliquent toujours les modifications de la même façon que le firmware
 | `devices.ts`, `probe.ts` | façons de joindre un DSP, recherche des ID qui répondent |
 | `rs232.ts` | protocole « Extend » de la page Aide > RS-232 Code |
 | `leveler.ts` | gain automatique : les décisions (`LevelerCore`, sans entrée ni sortie) et leur application à une session (`Leveler`) |
+| `proxy.ts` | mode proxy (`DeviceProxy`) : état trouvé gardé dans la bibliothèque, changements faits ailleurs, retour à l’état trouvé |
 
 ### La session
 
@@ -115,11 +117,32 @@ L’écran DJ (`#/dj`) montre le niveau par rapport à la zone et ne conseille d
 table que quand le gain automatique ne peut pas le faire lui-même ; jamais de monter pendant un
 break ni quand les limiteurs travaillent.
 
+### Le mode proxy
+
+Pour piloter en permanence un DSP déjà installé, sans rien lui imposer :
+
+1. Après la lecture habituelle à la connexion, la session lit en arrière-plan toute la mémoire de
+   réglages (`DeviceSession.scan`, voir [le protocole](protocole.md#les-presets-dans-la-même-mémoire)) :
+   les 20 presets sans les rappeler, par blocs de 50 octets. Elle s’assure d’abord que le bloc des
+   réglages en cours est bien celui des pages lues ; sinon (autre firmware), seuls les noms des
+   presets sont repris. La lecture passe après toute modification et recommence si un réglage
+   change pendant qu’elle se fait.
+2. `DeviceProxy` garde le résultat dans la bibliothèque comme « état trouvé » (étiquette
+   `etat-trouve`), sans les réglages système : mots de passe et ID restent dans l’appareil.
+3. Toutes les 20 s (`verify`), la session relit le preset actif, les mémoires occupées et la
+   configuration ; ce qui a changé ailleurs (logiciel Windows, autre liaison) est repris, signalé aux
+   écrans et noté dans le journal du proxy. Elle se tait pendant qu’un écran modifie quelque chose.
+4. « Revenir à cet état » réécrit sans bruit (`0x25`) les presets qui diffèrent, rappelle le preset
+   qui jouait s’il a changé, puis renvoie les réglages en cours qui diffèrent.
+
+Le pont reconnecte au démarrage les appareils en mode proxy qui étaient connectés.
+
 ## Le pont (`apps/bridge`)
 
 | Fichier | Rôle |
 | --- | --- |
-| `main.ts` | ligne de commande, appareils mémorisés (`<data>/bridge.json`) |
+| `main.ts` | ligne de commande, appareils mémorisés (`<data>/bridge.json`, avec leur mode proxy et leur état trouvé), reconnexion au démarrage des appareils en mode proxy |
+| `net.ts` | adresses de l’ordinateur sur le réseau local, affichées au démarrage et mises dans le QR code |
 | `transports.ts` | TCP, USB HID (`node-hid`, optionnel), série (`serialport`, optionnel), DSP virtuel |
 | `hub.ts` | une session par appareil, reconnexion automatique (2 s, puis jusqu’à 30 s entre deux essais) |
 | `server.ts` | HTTP (interface compilée) et WebSocket : abonnements, actions, appels, bibliothèque, codes |
@@ -147,9 +170,9 @@ Sécurité :
 | --- | --- |
 | `client/` | les deux « backends » (pont par WebSocket, ou navigateur seul), les transports WebHID et Web Serial, et `mirror.ts`, la copie locale de chaque appareil |
 | `state/` | état global (appareil choisi, rôle, messages, dialogues) et navigation par adresse (`#/canal/3`, `#/appareil/liaisons`…) |
-| `views/` | les écrans : Vue globale, Console, Canaux, pages de tous les canaux (EQ graphique, Dynamique, Délais, Matrice), Presets, Bibliothèque, Appareil, Outils, Connexion, Gain auto et écran DJ, fiche imprimable |
+| `views/` | les écrans : Vue globale, Console, Canaux, pages de tous les canaux (EQ graphique, Dynamique, Délais, Matrice), Presets, Bibliothèque, Appareil, Outils, Connexion, Mode proxy, Gain auto et écran DJ, Télécommande (téléphone et tablette), fiche imprimable |
 | `editors/` | éditeurs d’un canal : égaliseur paramétrique, filtres, dynamique, routage, EQ graphique |
-| `ui/` | composants : curseurs, champs de saisie, courbe de réponse tactile, vumètres, icônes |
+| `ui/` | composants : curseurs, champs de saisie, courbe de réponse tactile, vumètres, icônes, QR code (`qr.ts`, écrit ici pour ne dépendre d’aucun paquet) |
 
 La copie locale (`mirror.ts`) applique chaque modification tout de suite à l’écran et l’envoie ; les
 modifications venues d’ailleurs sont appliquées aussi, et celles de cet écran encore en route sont
@@ -165,8 +188,8 @@ servie en HTTPS, ou depuis `localhost`.
 | Commande | Ce qui est vérifié |
 | --- | --- |
 | `npm test` | trames, codage des valeurs, fichiers `.prs` / `.unt` octet pour octet, courbes, session (sur le DSP virtuel), pont, gain automatique (dont deux vrais sets rejoués, voir [gain-auto-sets-reels.md](gain-auto-sets-reels.md)), et **conformité au firmware** : chaque commande mesurée sur le vrai firmware (fichiers `packages/protocol/test/fixtures/`) doit modifier les mêmes octets dans le DSP virtuel |
-| `npm run test:emulator` | 12 essais de la session sur le vrai firmware dans l’émulateur (voir [emulator/](../emulator/README.md)) |
-| `node apps/web/e2e/flows.cjs` | 41 vérifications dans un vrai navigateur, sur deux écrans à la fois (Playwright) |
+| `npm run test:emulator` | 14 essais de la session sur le vrai firmware dans l’émulateur (voir [emulator/](../emulator/README.md)), dont la lecture des presets sans rappel et le retour à l’état trouvé |
+| `node apps/web/e2e/flows.cjs` | 48 vérifications dans un vrai navigateur, sur deux écrans à la fois (Playwright) |
 | `python3 emulator/selftest.py 206` | l’émulateur lui-même : premier allumage, réglages, preset, rallumage |
 
 Les mesures de conformité se refont avec `emulator/tools/mapper.py` ; les autres relevés du dossier

@@ -10,7 +10,7 @@ import { externalText, proxyRequest, useProxy } from '../state/proxy.ts';
 import { go, href } from '../state/route.ts';
 import type { DeviceMirror } from '../client/mirror.ts';
 import { downloadFile, stamp } from '../app/files.ts';
-import { Badge, Button, Card, Empty, Note, Progress } from '../ui/kit.tsx';
+import { Badge, Button, Card, Empty, Note, Progress, Spinner } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { presetLabel } from '../ui/format.ts';
 import { locale, t, tm, tn } from '../i18n.tsx';
@@ -38,11 +38,16 @@ export function ProxyView(): React.JSX.Element {
           <p className="muted small">{t('Relais permanent d’un DSP déjà installé : t.racks Studio reprend ses réglages tels quels et le pilote, gain auto compris.')}</p>
         </div>
       </div>
-      <div className="cards px-cards">
-        <ModeCard mirror={mirror} st={st} />
-        <FoundCard mirror={mirror} st={st} />
-        <ReferenceCard mirror={mirror} st={st} />
-        <LogCard st={st} />
+      {/* two columns from tablets up; on phones the cards follow in their order (see proxy.css) */}
+      <div className="px-cards">
+        <div className="px-col">
+          <ModeCard mirror={mirror} st={st} />
+          <ReferenceCard mirror={mirror} st={st} />
+        </div>
+        <div className="px-col">
+          <FoundCard mirror={mirror} st={st} />
+          <LogCard st={st} />
+        </div>
       </div>
     </div>
   );
@@ -60,7 +65,7 @@ function ModeCard({ mirror, st }: { mirror: DeviceMirror; st: ProxyState | null 
       <ul className="px-list small">
         <li>{t('Lecture de tout ce que contient le DSP, les 20 presets compris, sans rien changer : le son continue.')}</li>
         <li>{t('Cet état trouvé est gardé dans la bibliothèque, pour y revenir.')}</li>
-        <li>{t('Les changements faits ailleurs (autre logiciel, autre liaison) sont relus toutes les 20 secondes.')}</li>
+        <li>{t('Les changements faits ailleurs (façade, autre logiciel, autre liaison) sont relus toutes les 20 secondes.')}</li>
         <li>{mode === 'local' ? t('Dans le navigateur, le relais dure tant que cette page reste ouverte.') : t('Reconnexion toute seule après une coupure ou un redémarrage du pont.')}</li>
       </ul>
       <div className="row wrap">
@@ -88,11 +93,15 @@ function FoundCard({ mirror, st }: { mirror: DeviceMirror; st: ProxyState | null
     if (u) downloadFile(`${mirror.model?.name.replace(' ', '') ?? 'DSP'}_${stamp()}.unt`, encodeUnt(u) as Uint8Array<ArrayBuffer>);
   };
   const active = f ? f.presets.find((p) => p.slot === f.activePreset) : undefined;
+  // as the Appareil page shows it (the device's own answer)
+  const lock = mirror.snap?.lock ?? null;
   return (
     <Card className="px-found" title={t('Contenu du DSP')} actions={role !== 'viewer' && st?.online ? (
-      <Button small icon="refresh" disabled={reading} title={t('Tout relire, sans rien changer')} onClick={() => { void proxyRequest(mirror, 'rescan'); }}>{t('Relire')}</Button>
+      <Button small icon="refresh" disabled={reading || !sc} title={t('Tout relire, sans rien changer')} onClick={() => { void proxyRequest(mirror, 'rescan'); }}>{t('Relire')}</Button>
     ) : undefined}>
       {!st?.online && <p className="muted">{t('Connectez l’appareil pour le lire.')}</p>}
+      {/* the settings in use are read first (progress at the top of the page), then the memories */}
+      {st?.online && !sc && !f && <p className="muted small px-wait"><Spinner />{t('Lecture de l’appareil, le son ne change pas…')}</p>}
       {st?.online && reading && sc && (
         <div className="px-reading">
           <span className="small">{t('Lecture de l’appareil, le son ne change pas…')}</span>
@@ -126,7 +135,11 @@ function FoundCard({ mirror, st }: { mirror: DeviceMirror; st: ProxyState | null
             </div>
             <div>
               <dt>{t('Système')}</dt>
-              <dd>{t('ID {0}', f.system.deviceId)} · {f.system.locked ? t('verrouillé') : t('non verrouillé')} · {f.system.ptsOn ? t('compteur de mises sous tension actif') : t('sans compteur de mises sous tension')}</dd>
+              <dd>{[
+                t('ID {0}', f.system.deviceId),
+                ...(lock ? [lock.locked ? t('verrouillé') : t('déverrouillé')] : []),
+                ...(lock?.ptsOn ? [t('limite d’allumages active ({0} sur {1})', lock.ptsCount, lock.ptsLimit)] : []),
+              ].join(' · ')}</dd>
             </div>
           </dl>
           {role === 'admin' && (
@@ -198,7 +211,7 @@ function ReferenceCard({ mirror, st }: { mirror: DeviceMirror; st: ProxyState | 
 function LogCard({ st }: { st: ProxyState | null }): React.JSX.Element {
   const log = st?.log ?? [];
   return (
-    <Card className="px-log" title={t('Changements faits ailleurs')} subtitle={t('Faits sur le DSP par un autre logiciel ou une autre liaison, puis repris ici.')}>
+    <Card className="px-log" title={t('Changements faits ailleurs')} subtitle={t('Faits sur le DSP par sa façade, un autre logiciel ou une autre liaison, puis repris ici.')}>
       {log.length === 0 ? (
         <p className="muted small">{st?.on ? t('Aucun depuis la connexion. Le DSP est relu toutes les 20 secondes.') : t('Activez le mode proxy pour surveiller les changements faits ailleurs.')}</p>
       ) : (

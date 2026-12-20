@@ -4,10 +4,10 @@
 // must not move a volume, so volumes move by 1 dB per tap (and keep going while held down).
 
 import { useEffect, useRef } from 'react';
-import { gainDbToRaw, gainRawToDb, GAIN_RAW_MAX, MODELS, type DeviceConfig, type LevelerState } from '@dsp-studio/protocol';
+import { gainDbToRaw, gainRawToDb, GAIN_RAW_MAX, MODELS, type DeviceConfig } from '@dsp-studio/protocol';
 import type { DeviceMirror } from '../client/mirror.ts';
 import { confirmDialog, connectDevice, login, promptDialog, run, selectDevice, useApp, useDevice } from '../state/store.ts';
-import { levelerRequest, statusText, statusTone, useLeveler } from '../state/leveler.ts';
+import { fmtCountdown, levelerRequest, statusText, statusTone, useLeveler } from '../state/leveler.ts';
 import { go, href, useRoute } from '../state/route.ts';
 import { Badge, Button, Toggle } from '../ui/kit.tsx';
 import { Icon, type IconName } from '../ui/icons.tsx';
@@ -18,6 +18,7 @@ import { t, tm } from '../i18n.tsx';
 import '../ui/proxy.css';
 
 const STEP_DB = 1;
+const jump = (id: string): void => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 export function RemoteView(): React.JSX.Element {
   const route = useRoute();
@@ -69,6 +70,14 @@ export function RemoteView(): React.JSX.Element {
             <Icon name="overview" /><span>{t('Application complète')}</span>
           </a>
         </div>
+        {/* phones: everything is one below the other, these jump to each part */}
+        {!wait && (
+          <nav className="rc-jump" aria-label={t('Aller à')}>
+            <button type="button" onClick={() => jump('rc-vol')}>{t('Volumes')}</button>
+            <button type="button" onClick={() => jump('rc-presets')}>{t('Presets')}</button>
+            <button type="button" onClick={() => jump('rc-auto')}>{t('Gain auto')}</button>
+          </nav>
+        )}
       </header>
 
       {!operate && !wait && <p className="rc-banner small">{t('Lecture seule : entrez le code opérateur pour régler les volumes, les mutes et les presets.')}</p>}
@@ -102,9 +111,9 @@ function Volumes({ mirror, config, operate }: { mirror: DeviceMirror; config: De
   const outs = config.outputs.map((_, j) => m.inputs + j);
   const allOutMuted = outs.every((ch) => chan(config, ch).mute);
   return (
-    <section className="rc-card rc-vol" aria-label={t('Volumes')}>
+    <section className="rc-card rc-vol" id="rc-vol" aria-label={t('Volumes')}>
       <div className="rc-group">
-        <h2 className="rc-title">{t('Entrées')}</h2>
+        <div className="rc-title-row"><h2 className="rc-title">{t('Entrées')}</h2></div>
         {ins.map((ch) => <Channel key={ch} mirror={mirror} config={config} ch={ch} operate={operate} />)}
       </div>
       <div className="rc-group">
@@ -194,7 +203,7 @@ function Presets({ mirror, active, name, presets, operate }: {
     mirror.clearHistory();
   };
   return (
-    <section className="rc-card rc-presets" aria-label={t('Presets')}>
+    <section className="rc-card rc-presets" id="rc-presets" aria-label={t('Presets')}>
       <h2 className="rc-title">{t('Presets')}</h2>
       <p className="rc-cur"><b>{presetLabel(active)}</b><span>{name || t('Sans nom')}</span></p>
       {stored.length === 0 ? <p className="muted small">{t('Aucun preset enregistré dans ce DSP.')}</p> : (
@@ -212,25 +221,22 @@ function Presets({ mirror, active, name, presets, operate }: {
 }
 
 // ------------------------------------------------------------------------------------ automatic gain
-function autoText(st: LevelerState): string {
-  if (!st.settings.enabled) return t('Gain automatique désactivé');
-  return `${statusText(st.status)} · ${fmtSigned(st.correction)} dB`;
-}
-
 function AutoGain({ mirror, operate }: { mirror: DeviceMirror; operate: boolean }): React.JSX.Element | null {
   const st = useLeveler(mirror);
   if (!st) return null;
   const on = st.settings.enabled;
   return (
-    <section className="rc-card rc-auto" aria-label={t('Gain auto')}>
+    <section className="rc-card rc-auto" id="rc-auto" aria-label={t('Gain auto')}>
       <div className="rc-title-row">
         <h2 className="rc-title">{t('Gain auto')}</h2>
         <a className="btn btn-ghost btn-sm" href={href('dj', mirror.key)}><Icon name="turntable" /><span>{t('Écran DJ')}</span></a>
       </div>
-      <p className="rc-auto-state">
-        <Badge tone={on ? statusTone(st.status) : 'muted'}>{on ? t('activé') : t('désactivé')}</Badge>
-        <span>{autoText(st)}</span>
-      </p>
+      {on && (
+        <p className="rc-auto-state">
+          <Badge tone={statusTone(st.status)}>{st.pause > 0 ? t('En pause, reprise dans {0}', fmtCountdown(st.pause)) : statusText(st.status)}</Badge>
+          <span>{t('Correction : {0}', `${fmtSigned(st.correction)} dB`)}</span>
+        </p>
+      )}
       <div className="rc-auto-btns">
         <Toggle on={on} disabled={!operate || st.status === 'offline'} onChange={(v) => { void levelerRequest(mirror, 'enable', v); }} icon="wave">
           {on ? t('Gain automatique activé') : t('Gain automatique désactivé')}
