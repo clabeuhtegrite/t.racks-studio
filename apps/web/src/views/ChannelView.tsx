@@ -3,11 +3,13 @@
 // the screen: the parametric EQ on the left, level and delay across the top of the rest, then the
 // filters with the routing (or the gate) and the dynamics (or the graphic EQ).
 
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { MODELS, type DeviceConfig } from '@dsp-studio/protocol';
 import { confirmDialog, promptDialog, useApp, useCanEdit, useCanOperate, useDevice } from '../state/store.ts';
 import { go, useRoute } from '../state/route.ts';
 import { Button, Card, Select } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { sidesOf } from '../ui/fit.ts';
 import { channelBlocks, ChannelChips, chan, colorOf, labelOf, linkMates, titleOf } from '../ui/channels.tsx';
 import { PeqEditor } from '../editors/PeqEditor.tsx';
 import { CompEditor, GateEditor, GeqEditor, LevelEditor, LimiterEditor, RoutingEditor, XoverEditor } from '../editors/editors.tsx';
@@ -95,13 +97,15 @@ function CopyTo(p: { cfg: DeviceConfig; ch: number; disabled: boolean; onCopy: (
 function BlockDiagram({ cfg, ch }: { cfg: DeviceConfig; ch: number }): React.JSX.Element {
   const input = ch < MODELS[cfg.model].inputs;
   const blocks = channelBlocks(cfg, ch);
+  const ref = useRef<HTMLDivElement>(null);
+  const fit = useFlowFit(ref, blocks.map((b) => `${b.label}${b.on ? b.info : ''}`).join('|'));
   return (
     <Card className="card-flow">
-      <div className="flow" aria-label={t('Chaîne du signal de {0}', labelOf(cfg, ch))}>
+      <div className="flow" ref={ref} data-fit={fit} aria-label={t('Chaîne du signal de {0}', labelOf(cfg, ch))}>
         <span className="flow-end">{input ? t('Entrée') : t('Mélange')}</span>
         {blocks.map((b) => (
-          <button key={b.key} type="button" className={`flow-blk ${b.on ? 'is-on' : ''} ${b.mute && b.on ? 'is-mute' : ''}`} title={b.title}
-            onClick={() => showBlock(b.id)}>
+          <button key={b.key} type="button" className={`flow-blk ${b.on ? 'is-on' : ''} ${b.mute && b.on ? 'is-mute' : ''}`}
+            title={fit >= 2 && b.on && b.info ? b.short : b.title} onClick={() => showBlock(b.id)}>
             {b.label}{b.on && b.info ? <small>{b.info}</small> : null}
           </button>
         ))}
@@ -110,6 +114,40 @@ function BlockDiagram({ cfg, ch }: { cfg: DeviceConfig; ch: number }): React.JSX
       </div>
     </Card>
   );
+}
+
+/**
+ * On a computer the signal chain keeps one line beside the channel name: what does not fit goes, in this order,
+ * the legend (1), the values under the lit blocks, which their tooltips then give (2), and the words at both ends
+ * (3). Where the chain may wrap (tablets, phones), everything stays.
+ */
+function useFlowFit(ref: RefObject<HTMLDivElement | null>, key: string): number {
+  const [fit, setFit] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const needed = (): number => [...el.children].reduce((w, c) => {
+      const cs = getComputedStyle(c);
+      // the legend's automatic margin takes the room left: it counts for nothing once the line is full
+      return cs.display === 'none' ? w : w + c.getBoundingClientRect().width + (c.classList.contains('flow-legend') ? 0 : Number.parseFloat(cs.marginLeft) || 0);
+    }, 0) + sidesOf(el);
+    const run = (): void => {
+      let f = 0;
+      if (getComputedStyle(el).flexWrap === 'nowrap' && el.clientWidth > 0) {
+        for (; f < 3; f++) {
+          el.dataset.fit = String(f);
+          if (needed() <= el.clientWidth + 0.5) break;
+        }
+      }
+      el.dataset.fit = String(f);
+      setFit(f);
+    };
+    run();
+    const ro = new ResizeObserver(run);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, key]);
+  return fit;
 }
 
 /** Brings a block's editor into view and makes it blink once (on a computer it is already on screen). */

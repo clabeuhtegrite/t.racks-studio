@@ -65,7 +65,7 @@ export function ChannelChips(p: {
             className={`chip ${ch === p.value ? 'is-on' : ''} ${ch === m.inputs && !p.only ? 'chip-gap' : ''}`}
             style={{ ['--ch' as string]: colorOf(p.cfg, ch) }}
             onClick={() => p.onChange(ch)}
-            title={titleOf(p.cfg, ch)}
+            title={c.mute ? `${titleOf(p.cfg, ch)} · ${t('Canal coupé')}` : titleOf(p.cfg, ch)}
           >
             <span className="chip-id">{labelOf(p.cfg, ch)}{linked && <Icon name="link" size={12} />}</span>
             <span className="chip-name">{c.name && c.name !== labelOf(p.cfg, ch) ? c.name : ' '}</span>
