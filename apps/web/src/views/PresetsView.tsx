@@ -6,7 +6,7 @@
 // - back up the whole unit (.unt compatible with the editor, or .json) and restore it;
 // - factory default.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   encodeNative, encodePrs, encodeUnt, MODELS, openFile, presetToNative, unitToNative,
   type DeviceConfig, type OpenedFile, type UnitFile, type UnitPreset,
@@ -15,8 +15,29 @@ import { confirmDialog, promptDialog, run, toast, useApp, useCanEdit, useCanOper
 import { downloadFile, fileBytes, pickFile, safeName, stamp } from '../app/files.ts';
 import { Badge, Button, Card, Field, Modal, Note, Select, TextInput } from '../ui/kit.tsx';
 import { presetLabel } from '../ui/format.ts';
+import { fitting, textWidth, useFit } from '../ui/fit.ts';
 import type { DeviceMirror } from '../client/mirror.ts';
 import { locale, t, tn, tx } from '../i18n.tsx';
+
+/**
+ * "Enregistrer dans une mémoire…", or shorter where the name of the preset in use would be cut beside it: the name keeps
+ * the room (on a computer, where name and buttons share a line).
+ */
+function SaveLabel({ name }: { name: string }): React.JSX.Element {
+  const ref = useRef<HTMLSpanElement>(null);
+  const forms = [t('Enregistrer dans une mémoire…'), t('Enregistrer…')];
+  const lineOf = (box: HTMLElement): HTMLElement | null => box.closest<HTMLElement>('.current-preset');
+  // the name is passed along so that a new name chooses again
+  const [at = 0] = useFit(ref, [forms, [name]], (box, texts) => {
+    const line = lineOf(box);
+    const cell = line?.querySelector<HTMLElement>('.cur-name');
+    // the room the name leaves in its cell (none to give where it has a line of its own)
+    const spare = line && cell && getComputedStyle(line).display === 'grid' ? cell.clientWidth - textWidth(cell, cell.textContent ?? '') : Infinity;
+    return [...fitting(box, [texts[0]], box.getBoundingClientRect().width + spare, 0), 0];
+  }, lineOf);
+  const shown = forms[Math.min(at, forms.length - 1)];
+  return <span ref={ref} className="fit" title={shown === forms[0] ? undefined : forms[0]}>{shown}</span>;
+}
 
 export function PresetsView(): React.JSX.Element {
   const { mirror, snap, config } = useDevice();
@@ -59,7 +80,7 @@ export function PresetsView(): React.JSX.Element {
           <div className="current-preset">
             <span className="preset-big">{presetLabel(snap.activePreset)}</span>
             <div className="grow">
-              <strong>{config.presetName || t('Sans nom')}</strong>
+              <strong className="cur-name">{config.presetName || t('Sans nom')}</strong>
               <p className="small muted">{t('Les réglages modifiés depuis le rappel ne sont mémorisés qu’après « Enregistrer ».')}</p>
             </div>
             <div className="row wrap">
@@ -67,7 +88,7 @@ export function PresetsView(): React.JSX.Element {
                 const v = await promptDialog({ title: t('Nom du preset en cours'), label: t('Nom (14 caractères)'), value: config.presetName, maxLength: 14, ok: t('Renommer') });
                 if (v !== null) mirror.apply({ t: 'presetName', name: v });
               }}>{t('Renommer')}</Button>
-              <Button small kind="primary" icon="save" disabled={!canEdit} onClick={() => setStoring(true)}>{t('Enregistrer dans une mémoire…')}</Button>
+              <Button small kind="primary" icon="save" disabled={!canEdit} onClick={() => setStoring(true)}><SaveLabel name={config.presetName} /></Button>
             </div>
           </div>
         </Card>

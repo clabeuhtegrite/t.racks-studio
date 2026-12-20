@@ -144,6 +144,12 @@ export function fmtDuration(ms: number): string {
   if (min < 60) return t('{0} min', min);
   return t('{0} h {1} min', Math.floor(min / 60), String(min % 60).padStart(2, '0'));
 }
+/** The same without the minutes' unit past an hour ("1 h 08"), for a narrow tile. */
+export function fmtDurationShort(ms: number): string {
+  const min = Math.round(ms / 60_000);
+  if (min < 60) return t('{0} min', min);
+  return t('{0} h {1}', Math.floor(min / 60), String(min % 60).padStart(2, '0'));
+}
 
 /** Where a level stands compared with the zone around the target. */
 export type Zone = 'none' | 'low' | 'ok' | 'high' | 'clip';

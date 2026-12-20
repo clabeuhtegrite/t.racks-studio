@@ -9,7 +9,7 @@ import {
 } from '@dsp-studio/protocol';
 import type { DeviceMirror } from '../client/mirror.ts';
 import { confirmDialog, useApp } from '../state/store.ts';
-import { Button, Card, ParamRow, Select, Segmented, Toggle, ValueField } from '../ui/kit.tsx';
+import { Button, Card, FitText, ParamRow, Select, Segmented, Toggle, ValueField } from '../ui/kit.tsx';
 import { fmtDb, fmtHz, fmtNumber, P } from '../ui/format.ts';
 import { allChannels, chan, colorOf, labelOf, responseOf } from '../ui/channels.tsx';
 import { ResponseGraph, type GraphCurve, type GraphHandle, type GraphMarker } from '../ui/ResponseGraph.tsx';
@@ -85,7 +85,7 @@ export function PeqEditor(p: { cfg: DeviceConfig; ch: number; mirror: DeviceMirr
   const sameKind = allChannels(cfg).filter((x) => x !== ch);
   return (
     <Card
-      title={t('Égaliseur paramétrique')} className="card-eq"
+      title={<FitText row=".card-head" forms={[t('Égaliseur paramétrique'), t('EQ paramétrique')]} />} className="card-eq"
       subtitle={hints ? t('Glissez un point pour régler fréquence et gain, molette ou touches + / − pour la largeur (Q), flèches au clavier.') : undefined}
       actions={<>
         <Toggle small tone="amber" on={c.peqBypass} onChange={(on) => mirror.apply({ t: 'peqBypass', ch, on })} disabled={disabled} title={t('Contourne tout l’égaliseur de ce canal')}>{t('Bypass EQ')}</Toggle>
@@ -112,8 +112,12 @@ export function PeqEditor(p: { cfg: DeviceConfig; ch: number; mirror: DeviceMirr
       />
       {/* how the curve is shown (the settings of the channel are in the head and the table) */}
       <div className="overlay-pick">
-        <Segmented small label={t('Affichage')} value={mode} onChange={setMode} options={[{ value: 'mag', label: t('Amplitude') }, { value: 'phase', label: t('Phase') }]} />
-        <Toggle small on={showAll} onChange={setShowAll} title={t('Affiche les réglages de toutes les bandes sur la courbe')}>{t('Valeurs sur la courbe')}</Toggle>
+        <div className="overlay-view">
+          <Segmented small label={t('Affichage')} value={mode} onChange={setMode} options={[{ value: 'mag', label: t('Amplitude') }, { value: 'phase', label: t('Phase') }]} />
+          <Toggle small on={showAll} onChange={setShowAll} title={t('Affiche les réglages de toutes les bandes sur la courbe')}>
+            <FitText row=".overlay-view" forms={[t('Valeurs sur la courbe'), t('Valeurs')]} />
+          </Toggle>
+        </div>
         <Select label={t('Superposer la courbe d’un autre canal')} value={-1} className="select-sm"
           options={[{ value: -1, label: t('Superposer un canal…') }, ...sameKind.filter((o) => !overlay.includes(o)).map((o) => ({ value: o, label: labelOf(cfg, o) }))]}
           onChange={(o) => { if (o >= 0) setOverlay([...overlay, o]); }} />
@@ -140,7 +144,7 @@ export function PeqEditor(p: { cfg: DeviceConfig; ch: number; mirror: DeviceMirr
         <div className={`band-edit ${b.bypass ? 'is-byp' : ''}`}>
           <div className="band-edit-top">
             <Select label={t('Type de filtre')} value={b.type} disabled={disabled} onChange={(type) => setBand(band, { type })}
-              options={peqTypeLabels().map((label, i) => ({ value: i, label }))} />
+              options={peqTypeLabels().map((label, i) => ({ value: i, label, fit: [peqTypeShort()[i]] }))} />
             <Toggle small tone="amber" on={b.bypass} onChange={(bypass) => setBand(band, { bypass })} disabled={disabled}>{tx('Bypass bande {0}', band + 1)}</Toggle>
           </div>
           <ParamRow label={t('Fréquence')} param={P.freq} value={b.freq} onChange={(freq) => setBand(band, { freq })} disabled={disabled} color={color} />

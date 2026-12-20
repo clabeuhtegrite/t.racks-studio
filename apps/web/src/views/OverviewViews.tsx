@@ -32,6 +32,12 @@ export function GeqView(): React.JSX.Element {
 
 // ------------------------------------------------------------------------------ dynamics
 type DynTab = 'gate' | 'comp' | 'limit';
+/** "Out1 · Sub": the name in a span of its own, which a narrow table leaves to the tooltip */
+function TitleCell({ cfg, ch }: { cfg: DeviceConfig; ch: number }): React.JSX.Element {
+  const id = labelOf(cfg, ch), title = titleOf(cfg, ch);
+  return <>{id}{title !== id && <span className="dy-name">{title.slice(id.length)}</span>}</>;
+}
+
 export function DynamicsView(): React.JSX.Element {
   const { mirror, config } = useDevice();
   const route = useRoute();
@@ -86,7 +92,7 @@ function DynTable({ cfg, tab, mirror, disabled, selected }: { cfg: DeviceConfig;
     );
   }
   return (
-    <div className="table-wrap"><table className="table">
+    <div className="table-wrap"><table className={`table dy-${tab}`}>
       <thead><tr><th>{t('Sortie')}</th><th>{t('Seuil')}</th>{tab === 'comp' && <><th>{t('Taux')}</th><th>{t('Genou')}</th></>}<th>{t('Attaque')}</th><th>{t('Relâchement')}</th></tr></thead>
       <tbody>{cfg.outputs.map((c, j) => {
         const ch = m.inputs + j;
@@ -94,7 +100,7 @@ function DynTable({ cfg, tab, mirror, disabled, selected }: { cfg: DeviceConfig;
           const set = (patch: Partial<typeof c.comp>): void => mirror.apply({ t: 'comp', ch, c: { ...(mirror.config ?? cfg).outputs[j].comp, ...patch } });
           return (
             <tr key={j} className={ch === selected ? 'is-sel' : ''}>
-              <td><button type="button" className="linklike" onClick={() => go('dynamique', 'comp', String(ch))}>{titleOf(cfg, ch)}</button></td>
+              <td><button type="button" className="linklike" title={titleOf(cfg, ch)} onClick={() => go('dynamique', 'comp', String(ch))}><TitleCell cfg={cfg} ch={ch} /></button></td>
               <td><ValueField value={c.comp.threshold} param={P.thr} onChange={(threshold) => set({ threshold })} disabled={disabled} label={t('Seuil')} /></td>
               <td><Stepper value={c.comp.ratio} param={P.ratio} onChange={(ratio) => set({ ratio })} disabled={disabled} label={t('Taux')} /></td>
               <td><Stepper value={c.comp.knee} param={P.knee} onChange={(knee) => set({ knee })} disabled={disabled} label={t('Genou')} /></td>

@@ -69,7 +69,8 @@
 @container (min-width: 900px) { .lv-figures.lv-six { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .lv-pause { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .lv-pause-left { font-weight: 650; font-variant-numeric: tabular-nums; }
-.lv-total { margin: 0; font-variant-numeric: tabular-nums; }
+.lv-total { display: flex; align-items: baseline; column-gap: 0.3em; min-width: 0; margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lv-total > .fit { flex: 1 1 0; }
 .lv-status .badge { white-space: normal; line-height: 1.35; }
 .lv-badge { border: 0; cursor: pointer; }
 .lv-badge:hover { filter: brightness(1.15); }

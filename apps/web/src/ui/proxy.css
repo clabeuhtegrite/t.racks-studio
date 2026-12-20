@@ -30,10 +30,13 @@ a.btn-plain, a.btn-ghost { color: var(--text); }
 .badge-btn { border: 0; cursor: pointer; font-family: inherit; }
 .badge-btn:hover { filter: brightness(1.15); }
 .cx-proxy { align-items: flex-start; }
-/* the active preset, then how far the sound is from it: the longest wording that fits the line */
-.px-active { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+/* the active preset, then how far the sound is from it: the longest wording that fits the line, or the next line
+   when not even the shortest one does (a long preset name); the dot between them stays on the first line only (the
+   line clips it when the second part starts a line) */
+.px-active { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; min-width: 0; overflow: hidden; }
 .px-active > span:first-child { flex: none; white-space: nowrap; }
-.px-active > .fit { flex: 1 1 0; }
+.px-active > .fit { flex: 1 1 0; position: relative; overflow: visible; }
+.px-active > .fit::before { content: '·'; position: absolute; left: -8px; }
 .cx-proxy input { margin-top: 1px; }
 
 /* ------------------------------------------------------------------ QR code */
