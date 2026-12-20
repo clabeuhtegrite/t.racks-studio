@@ -2,7 +2,8 @@
 // t.racks Studio bridge: `node apps/bridge/src/main.ts [options]` (Node >= 22.18 runs the TypeScript
 // sources directly). Serves the web app and drives the DSPs. Devices are added, connected and
 // disconnected from the interface, never from the command line; the bridge remembers them in
-// <data>/bridge.json and lists them, not connected, at the next start.
+// <data>/bridge.json and lists them, not connected, at the next start, except the devices in proxy
+// mode that were connected when it stopped: those are connected again at once.
 
 import { existsSync } from 'node:fs';
 import { readFile, writeFile, rename } from 'node:fs/promises';
@@ -11,9 +12,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateSource } from '@dsp-studio/protocol';
 import { locale, pickLang, setLang, t, tm } from '@dsp-studio/i18n';
-import { Hub, type SourceSpec } from './hub.ts';
+import { Hub, type SavedDevice } from './hub.ts';
 import { Levelers } from './leveler.ts';
 import { Library } from './library.ts';
+import { lanUrls } from './net.ts';
 import { BRIDGE_VERSION, sandboxOf, startServer } from './server.ts';
 
 // messages in the language of the system (LANG=de_DE.UTF-8...), English by default
@@ -97,27 +99,27 @@ export function parseArgs(argv: string[]): Args {
   return a;
 }
 
-interface Saved { devices: { spec: SourceSpec; label?: string }[] }
+interface Saved { devices: SavedDevice[] }
 
-async function loadSaved(file: string): Promise<Saved> {
+const isReference = (r: unknown): r is NonNullable<SavedDevice['reference']> => {
+  const x = r as Record<string, unknown> | null;
+  return !!x && typeof x.id === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(x.id) && typeof x.name === 'string' && typeof x.savedAt === 'string';
+};
+
+export async function loadSaved(file: string): Promise<Saved> {
   try {
-    const j = JSON.parse(await readFile(file, 'utf8')) as Partial<Saved>;
+    const j = JSON.parse(await readFile(file, 'utf8')) as { devices?: Partial<SavedDevice>[] };
     const devices: Saved['devices'] = [];
     for (const d of Array.isArray(j.devices) ? j.devices : []) {
-      try { devices.push({ spec: validateSource(d?.spec), label: typeof d?.label === 'string' ? d.label : undefined }); } catch { /* skip */ }
+      try {
+        devices.push({
+          spec: validateSource(d?.spec), label: typeof d?.label === 'string' ? d.label : undefined,
+          proxy: d?.proxy === true, wanted: d?.wanted === true, reference: isReference(d?.reference) ? d.reference : null,
+        });
+      } catch { /* skip */ }
     }
     return { devices };
   } catch { return { devices: [] }; }
-}
-
-function localUrls(port: number, host: string, secure: boolean): string[] {
-  const scheme = secure ? 'https' : 'http';
-  if (host !== '0.0.0.0' && host !== '::') return [`${scheme}://${host}:${port}/`];
-  const out = [`${scheme}://localhost:${port}/`];
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const i of list ?? []) if (i.family === 'IPv4' && !i.internal) out.push(`${scheme}://${i.address}:${port}/`);
-  }
-  return out;
 }
 
 const STATE_TEXT: Record<string, string> = {
@@ -130,11 +132,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const library = new Library(join(args.data, 'library'));
   await library.init();
   const stateFile = join(args.data, 'bridge.json');
-  const hub = new Hub();
+  const hub = new Hub({ library });
 
   // the remembered devices are listed, not connected: connections are opened from the interface
+  // (devices in proxy mode connected when the bridge stopped are connected again below)
   const saved = await loadSaved(stateFile);
-  for (const d of saved.devices) hub.add(d.spec, d.label, false);
+  for (const d of saved.devices) hub.add(d.spec, d.label, false, d);
   // a demo instance only reaches the devices it was given at start (its emulated DSPs)
   const sandbox = args.sandbox ? sandboxOf(saved.devices) : undefined;
   // automatic gain of each device, running even with no screen open
@@ -147,7 +150,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     if (saveTimer) return;
     saveTimer = setTimeout(async () => {
       saveTimer = null;
-      const devices = [...hub.devices.values()].map((d) => ({ spec: d.spec, label: d.label }));
+      const devices = hub.saved();
       const text = JSON.stringify(devices);
       if (text === lastSaved) return;
       lastSaved = text;
@@ -177,17 +180,27 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
 
   console.log('\n' + t('t.racks Studio {0} prêt. Ouvrez l’interface sur :', BRIDGE_VERSION));
-  for (const u of localUrls(args.port, args.host, !!tls)) console.log(`  ${u}`);
+  for (const u of lanUrls(args.port, args.host, !!tls)) console.log(`  ${u}`);
   if (!args.web) console.log('  ' + t('(interface web non compilée : lancez « npm run build », l’API reste disponible)'));
   if (sandbox) console.log('  ' + t('Instance de démonstration : seuls les appareils mémorisés et les DSP de démo sont accessibles.'));
   else if (!args.pin && !args.operatorPin) console.log('  ' + t('Aucun code défini : toute personne du réseau peut tout régler (--pin pour protéger).'));
   console.log('  ' + t('Données : {0}', args.data));
+  // proxy mode: the relay of an installed DSP picks up where it was (power cut, restart of the Pi)
+  const relayed = sandbox ? [] : [...hub.devices.values()].filter((d) => d.proxy.on && d.wanted);
   if (hub.devices.size === 0) console.log('  ' + t('Aucun appareil mémorisé : ajoutez-en depuis l’interface (Connexion).'));
   else {
-    console.log('  ' + t('Appareils mémorisés, à connecter depuis l’interface :'));
-    for (const d of hub.devices.values()) console.log(`    ${tm(d.label)}`);
+    const rest = [...hub.devices.values()].filter((d) => !relayed.includes(d));
+    if (rest.length) {
+      console.log('  ' + t('Appareils mémorisés, à connecter depuis l’interface :'));
+      for (const d of rest) console.log(`    ${tm(d.label)}`);
+    }
+    if (relayed.length) {
+      console.log('  ' + t('Mode proxy, reconnectés tout de suite :'));
+      for (const d of relayed) console.log(`    ${tm(d.label)}`);
+    }
   }
   console.log('');
+  for (const d of relayed) hub.connect(d.key);
 
   let stopping = false;
   const stop = async (): Promise<void> => {

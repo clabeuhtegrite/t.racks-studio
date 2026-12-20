@@ -9,6 +9,7 @@ import { applyAction, type Action } from './state.ts';
 import { decodeAscii } from './commands.ts';
 import { gainRawToDb, ratioValue } from './codecs.ts';
 import { compDbfs, encodeLevel, levelToDb, limiterDbfs } from './meters.ts';
+import { EEPROM_READ_LIMIT, PRESET_RECORDS_BASE, presetRecordSize, recordOfConfig } from './eeprom.ts';
 import type { Transport } from './session.ts';
 
 export interface VirtualDspOptions {
@@ -120,7 +121,8 @@ export class VirtualDsp {
         this.eeprom.set([d[4], d[5]], EEPROM.PTS_LIMIT); this.eeprom[EEPROM.PTS_ON] = d[6] ? 1 : 0; return ack();
       case CMD.EEPROM_READ: {
         const a = d[0] | (d[1] << 8), n = d[2];
-        return this.reply(CMD.EEPROM_READ, Array.from({ length: n }, (_, i) => this.eeprom[a + i] ?? 0xff));
+        if (n > EEPROM_READ_LIMIT) return; // firmware v1.04 never answers (and hangs)
+        return this.reply(CMD.EEPROM_READ, this.readMemory(a, n));
       }
       case CMD.EEPROM_WRITE: {
         const a = d[0] | (d[1] << 8), n = d[2];
@@ -258,6 +260,34 @@ export class VirtualDsp {
     for (const v of groups) out.push(...encodeLevel(Math.min(v, 4)));
     out.push(status & 0xff, status >> 8);
     return out;
+  }
+
+  /**
+   * Bytes of the settings memory, laid out like firmware v1.04 (see eeprom.ts): the system settings,
+   * the 20 user presets (first byte 0x00, then blank, while a slot holds the factory content), then
+   * the live settings.
+   */
+  readMemory(addr: number, n: number): number[] {
+    const m = MODELS[this.model];
+    const size = presetRecordSize(m);
+    const records = new Map<number, Uint8Array>();
+    const record = (k: number): Uint8Array => {
+      let r = records.get(k);
+      if (!r) {
+        const cfg = k === m.userPresets ? this.config : this.slots[k]?.config;
+        r = cfg ? recordOfConfig(cfg) : Uint8Array.of(0x00);
+        records.set(k, r);
+      }
+      return r;
+    };
+    return Array.from({ length: n }, (_, i) => {
+      const x = addr + i;
+      if (x < PRESET_RECORDS_BASE) return this.eeprom[x] ?? 0xff;
+      const k = Math.floor((x - PRESET_RECORDS_BASE) / size), off = (x - PRESET_RECORDS_BASE) % size;
+      if (k > m.userPresets) return 0xff;
+      const r = record(k);
+      return off < r.length ? r[off] : 0xff;
+    });
   }
 
   /** Raw bytes of the live config (handy for tests). */

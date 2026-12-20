@@ -23,6 +23,7 @@ const PATHS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
   open: 'M3 7h6l2 2h10v10H3zM3 7V5h6',
@@ -61,6 +62,9 @@ const PATHS = {
   turntable: 'M11 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM11 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM20 3v8l-3 4',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  relay: 'M2 12h4M18 12h4M6 7h12v10H6zM10 10l-2 2 2 2M14 10l2 2-2 2',
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM7 7h.01M17 7h.01M7 17h.01M14 14h3v3h-3zM20 14v.01M17 20h3v-3M14 20h.01',
+  remote: 'M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM12 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM10 13h4M10 16h4M10 19h4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

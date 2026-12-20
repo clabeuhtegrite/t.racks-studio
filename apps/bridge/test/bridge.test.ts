@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
-import { GAIN_RAW_0DB } from '@dsp-studio/protocol';
+import { CMD, GAIN_RAW_0DB, PROXY_TAG, PROXY_WATCH_MS, type ProxyState } from '@dsp-studio/protocol';
 import { Hub } from '../src/hub.ts';
 import { Library } from '../src/library.ts';
 import { originAllowed, sandboxOf, startServer } from '../src/server.ts';
-import { parseArgs } from '../src/main.ts';
+import { loadSaved, parseArgs } from '../src/main.ts';
 
 type Msg = Record<string, unknown> & { t: string };
 
@@ -430,5 +430,110 @@ describe('remembered devices', () => {
     expect(d.info()).toMatchObject({ state: 'idle', error: null });
     expect(d.session).toBeNull();
     await hub.close();
+  });
+});
+
+describe('proxy mode (relay of an installed DSP)', () => {
+  it('keeps the state found, follows changes made elsewhere, goes back, and is remembered', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsp-proxy-'));
+    const library = new Library(join(dir, 'lib'));
+    await library.init();
+    const hub = new Hub({ library });
+    const server = await startServer({ port: 0, host: '127.0.0.1', webDir: null, library, hub, log: () => {} });
+    const c = new TestClient(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`);
+    try {
+      await c.open();
+      const hello = await c.req({ t: 'hello' });
+      expect(Array.isArray((hello.value as { urls?: unknown }).urls)).toBe(true);
+      // an installed DSP, with a preset of its user
+      const d = hub.add({ kind: 'demo', model: 'dsp408' }, 'Salle', false);
+      hub.connect(d.key);
+      await waitOnline(hub, d.key);
+      const sim = d.sim!;
+      sim.config.inputs[0].gain = GAIN_RAW_0DB - 40;
+      sim.request(CMD.PRESET_NAME, [...'Soiree'].map((x) => x.charCodeAt(0)));
+      sim.request(CMD.STORE_PRESET, [4]);
+      await d.session!.sync();
+      await d.session!.scan();
+      expect(d.proxy.reference).toBeNull(); // mode off: nothing kept
+      // the mode on: the reference is made from the full read
+      const on = await c.req({ t: 'proxy', key: d.key, op: 'set', value: true });
+      expect((on.value as ProxyState).on).toBe(true);
+      await vi.waitFor(() => expect(d.proxy.reference).not.toBeNull(), { timeout: 5000 });
+      expect(d.session!.watchMs).toBe(PROXY_WATCH_MS);
+      const list = await library.list();
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ kind: 'unit', model: 'dsp408', tags: [PROXY_TAG] });
+      expect(list[0].name).toMatch(/^Salle · \d{4}-\d\d-\d\d \d\d:\d\d$/);
+      expect(d.saved()).toMatchObject({ proxy: true, wanted: true, reference: { id: list[0].id } });
+      expect(d.info().proxy).toBe(true);
+
+      const sub = await c.req({ t: 'subscribe', key: d.key });
+      const st = (sub.value as { proxy: ProxyState }).proxy;
+      expect(st).toMatchObject({ on: true, online: true, scan: { state: 'done' }, found: { activePreset: 4, presetsRead: true, presets: [{ slot: 4, name: 'Soiree' }] } });
+
+      // a gain changed with another editor: seen, shown to every screen
+      sim.request(CMD.GAIN, [1, 100, 0]);
+      expect((await d.session!.verify())?.changes).toBe(1);
+      expect((await c.wait((m) => m.t === 'external')).change).toMatchObject({ changes: 1 });
+      await c.wait((m) => m.t === 'proxy' && (m.state as ProxyState).log.length === 1);
+
+      // back to the state found
+      const r = await c.req({ t: 'proxy', key: d.key, op: 'restore' });
+      expect(r.ok).toBe(true);
+      expect(sim.config.inputs[1].gain).not.toBe(100);
+      expect(sim.config.inputs[0].gain).toBe(GAIN_RAW_0DB - 40);
+
+      // a new reference on demand; the mode off
+      const again = await c.req({ t: 'proxy', key: d.key, op: 'reference' });
+      expect((again.value as ProxyState).reference?.id).not.toBe(list[0].id);
+      expect(await library.list()).toHaveLength(2);
+      const off = await c.req({ t: 'proxy', key: d.key, op: 'set', value: false });
+      expect((off.value as ProxyState).on).toBe(false);
+      expect(d.saved().proxy).toBeUndefined();
+      expect(d.session!.watchMs).toBe(0);
+      expect((await c.req({ t: 'proxy', key: d.key, op: 'nope' })).ok).toBe(false);
+
+      // remembered: the bridge starts again with the device connected
+      d.proxy.set(true);
+      const file = join(dir, 'bridge.json');
+      await writeFile(file, JSON.stringify({ devices: hub.saved() }));
+      const back = (await loadSaved(file)).devices[0];
+      expect(back).toMatchObject({ proxy: true, wanted: true, reference: d.proxy.reference });
+      await hub.close(); // stopping the bridge does not forget that it was connected
+      expect(d.saved().wanted).toBe(true);
+      await hub.disconnect(d.key); // the user disconnecting it does
+      expect(d.saved().wanted).toBeUndefined();
+    } finally {
+      c.close();
+      await hub.close();
+      server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is refused on a demo instance, where a reference still fits in the library', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsp-proxy-sb-'));
+    const library = new Library(join(dir, 'lib'));
+    await library.init();
+    const hub = new Hub({ library });
+    const server = await startServer({ port: 0, host: '127.0.0.1', webDir: null, library, hub, sandbox: sandboxOf([]), log: () => {} });
+    const c = new TestClient(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`);
+    try {
+      await c.open();
+      const hello = await c.req({ t: 'hello' });
+      expect((hello.value as { urls: string[] }).urls).toEqual([]);
+      const d = hub.add({ kind: 'demo', model: 'dsp206' });
+      await waitOnline(hub, d.key);
+      expect((await c.req({ t: 'proxy', key: d.key, op: 'set', value: true })).error).toContain('démonstration');
+      const r = await c.req({ t: 'proxy', key: d.key, op: 'reference' });
+      expect(r.ok).toBe(true);
+      expect(await library.list()).toHaveLength(1);
+    } finally {
+      c.close();
+      await hub.close();
+      server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

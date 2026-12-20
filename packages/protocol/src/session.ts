@@ -4,11 +4,12 @@
 
 import { CMD, cmd, decodeAscii, decodeLockStatus, FORBIDDEN, REPLY_PAGE, type Command, type LockStatus } from './commands.ts';
 import { decodeMeters, type Meters } from './meters.ts';
-import { parseConfig, serializeConfig, type DeviceConfig } from './config.ts';
+import { cloneConfig, parseConfig, serializeConfig, type DeviceConfig } from './config.ts';
+import { configFromRecord, EEPROM_READ_MAX, presetRecordAddress, sameStoredSettings, storedConfigBytes } from './eeprom.ts';
 import { decodeUnitSystem, UNIT_SYSTEM_BYTES, type UnitFile, type UnitPreset } from './files.ts';
 import { encodeFrame, FrameParser, toHex, type Frame } from './frame.ts';
-import { MODELS, modelFromVersion, type ModelSpec } from './models.ts';
-import { actionCommands, actionKey, applyAction, configToActions, diffActions, type Action } from './state.ts';
+import { MODELS, modelFromVersion, type ModelId, type ModelSpec } from './models.ts';
+import { actionCommands, actionKey, applyAction, configToActions, countChanges, diffActions, type Action } from './state.ts';
 import { EEPROM } from './commands.ts';
 
 export interface Transport {
@@ -35,6 +36,69 @@ export interface SessionSnapshot {
   lock: LockStatus | null;
   system: SystemInfo | null;
   progress: { label: string; done: number; total: number } | null;
+  /** the background read of everything the device holds (see DeviceSession.scan) */
+  scan: ScanSummary | null;
+}
+
+/** Progress and outcome of DeviceSession.scan(). */
+export interface ScanSummary {
+  /**
+   * reading: in progress; done: everything read, presets included; partial: the live settings and the
+   * preset names only (this firmware does not keep its presets where expected, see eeprom.ts);
+   * failed: the read stopped (link lost, device busy)
+   */
+  state: 'reading' | 'done' | 'partial' | 'failed';
+  done: number;
+  total: number;
+  /** start, then end of the read (ms since 1970) */
+  at: number;
+  /** user presets whose content was read */
+  presets: number;
+  error?: string;
+}
+
+/** Everything the device held at the latest scan: what t.racks Studio found when it took over. */
+export interface FoundState {
+  at: number;
+  model: ModelId;
+  version: string;
+  activePreset: number;
+  /** live settings */
+  live: DeviceConfig;
+  /** system settings and user presets (null: factory content); the presets only when presetsRead */
+  unit: UnitFile;
+  presetsRead: boolean;
+}
+
+/** A change made by someone else (another editor, a control system...), seen by verify(). */
+export interface ExternalChange {
+  at: number;
+  /** preset recalled elsewhere */
+  preset: { from: number; to: number } | null;
+  /** parameters of the live settings that changed */
+  changes: number;
+  /** user presets stored, renamed or cleared elsewhere */
+  presets: number[];
+}
+
+/** A state to go back to (see restoreState): presets left alone when absent, no recall without activePreset. */
+export interface RestoreTarget {
+  live: DeviceConfig;
+  activePreset?: number;
+  /** one entry per user slot, null: factory content */
+  presets?: (UnitPreset | null)[];
+}
+
+/** What restoreState() did. */
+export interface RestoreReport {
+  /** user presets rewritten */
+  written: number[];
+  /** presets added since (only a reset of every preset could clear them) */
+  kept: number[];
+  /** the preset that was active then was recalled */
+  recalled: boolean;
+  /** parameters of the live settings set back */
+  changes: number;
 }
 
 type Listener<T> = (v: T) => void;
@@ -55,6 +119,10 @@ export interface SessionEvents extends Record<string, unknown> {
   meters: Meters;
   frame: { dir: 'tx' | 'rx'; hex: string; t: number };
   error: string;
+  /** a scan read the whole device */
+  found: FoundState;
+  /** verify() saw a change made elsewhere and took it over */
+  external: ExternalChange;
 }
 
 interface Pending {
@@ -84,7 +152,24 @@ export interface SessionOptions {
   retries?: number;
   /** skip the config download at connect (used by tools) */
   lazy?: boolean;
+  /** read the whole device, presets included, in the background after each full read-back (default: unless lazy) */
+  scan?: boolean;
+  /** checks the device for changes made elsewhere every `watchMs` (0: never; see verify) */
+  watchMs?: number;
+  /** verify() waits this long after an edit of this session (3 s) */
+  quietMs?: number;
 }
+
+/** Commands that change nothing on the device; any other one is an edit (see verify). */
+const READS: ReadonlySet<number> = new Set([
+  CMD.LOGIN, CMD.LOGOUT, CMD.PING, CMD.VERSION, CMD.VERSION_EXT, CMD.ACTIVE_PRESET, CMD.EEPROM_READ, CMD.PRESET_INFO,
+  CMD.GET_PRESET_NAME, CMD.READ_PAGE, CMD.READ_PAGE_ALT, CMD.LOCK_STATUS, CMD.METERS,
+]);
+/** the preset names are read again every that many rounds of verify() */
+const VERIFY_NAMES_EVERY = 6;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Preset names compared loosely (padding and unprintable bytes aside). */
+const nameKey = (s: string): string => s.replace(/[^\x20-\x7e]/g, ' ').trim();
 
 export class DeviceSession extends Emitter<SessionEvents> {
   readonly transport: Transport;
@@ -95,18 +180,28 @@ export class DeviceSession extends Emitter<SessionEvents> {
   private meterTimer: ReturnType<typeof setInterval> | null = null;
   private opts: Required<SessionOptions>;
   snap: SessionSnapshot;
+  /** what the latest scan read (null before the first one) */
+  found: FoundState | null = null;
+  private edits = 0;
+  private lastEditAt = 0;
+  private scanning: Promise<FoundState | null> | null = null;
+  private rescan = false;
+  private watchTimer: ReturnType<typeof setInterval> | null = null;
+  private verifying = false;
+  private rounds = 0;
 
   constructor(transport: Transport, opts: SessionOptions = {}) {
     super();
     this.transport = transport;
-    this.opts = { deviceId: 1, meterIntervalMs: 250, timeoutMs: 800, retries: 2, lazy: false, ...opts };
+    this.opts = { deviceId: 1, meterIntervalMs: 250, timeoutMs: 800, retries: 2, lazy: false, scan: !opts.lazy, watchMs: 0, quietMs: 3000, ...opts };
     this.snap = {
       status: 'idle', model: null, version: '', versionExt: '', deviceId: this.opts.deviceId, config: null,
-      activePreset: 0, presets: [], lock: null, system: null, progress: null,
+      activePreset: 0, presets: [], lock: null, system: null, progress: null, scan: null,
     };
     transport.onData((chunk) => { for (const f of this.parser.push(chunk)) this.onFrame(f); });
     transport.onClose((err) => {
       this.stopMeters();
+      this.stopWatch();
       this.failAll(new Error(err?.message ?? 'liaison fermée'));
       this.setStatus('closed');
     });
@@ -122,6 +217,8 @@ export class DeviceSession extends Emitter<SessionEvents> {
     this.emit('snapshot', this.snap);
   }
   private changed(): void { this.emit('snapshot', this.snap); }
+  /** (a method: the status changes while an async step waits, which TypeScript cannot see) */
+  private isClosed(): boolean { return this.snap.status === 'closed'; }
 
   // ------------------------------------------------------------------ low level
   private onFrame(f: Frame): void {
@@ -178,6 +275,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
   /** Send a command and wait for its reply. */
   request(c: Command, expect: number[] = [CMD.ACK], o: RequestOptions = {}): Promise<Frame> {
     const { key, low, timeoutMs } = o;
+    if (!READS.has(c.cmd)) { this.edits++; this.lastEditAt = Date.now(); }
     return new Promise<Frame>((resolve, reject) => {
       if (key) {
         const i = this.queue.findIndex((q) => q.key === key);
@@ -209,6 +307,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
     if (this.snap.lock?.locked) { this.setStatus('locked'); return; }
     if (!this.opts.lazy) await this.sync();
     this.startMeters();
+    this.setWatch(this.opts.watchMs);
   }
 
   async refreshLock(): Promise<LockStatus> {
@@ -226,13 +325,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
     let done = 0;
     const prog = (label: string): void => { this.snap.progress = { label, done: ++done, total }; this.changed(); };
     const info = await this.request(cmd.presetInfo(), [CMD.PRESET_INFO]); prog('Presets');
-    const presets: PresetSlot[] = [];
-    for (let s = 1; s <= m.userPresets; s++) {
-      const f = await this.request(cmd.presetName(s), [CMD.GET_PRESET_NAME]);
-      presets.push({ slot: s, name: decodeAscii(f.data, 1), user: info.data[s - 1] === 0xff });
-      prog('Presets');
-    }
-    this.snap.presets = presets;
+    this.snap.presets = await this.readNames(info.data, () => prog('Presets'));
     const ap = await this.request(cmd.activePreset(), [CMD.ACTIVE_PRESET]); prog('Preset actif');
     this.snap.activePreset = ap.data[0] ?? 0;
     await this.readConfig((d) => prog(`Configuration ${d}/${m.pages}`));
@@ -240,9 +333,22 @@ export class DeviceSession extends Emitter<SessionEvents> {
     this.snap.progress = null;
     this.setStatus('ready');
     this.changed();
+    if (this.opts.scan) void this.scan();
   }
 
-  async readConfig(onPage?: (n: number) => void): Promise<DeviceConfig> {
+  /** The user preset list (names, and which slots hold a preset of the user) for the flags of 0x22. */
+  private async readNames(flags: ArrayLike<number>, onName?: () => void): Promise<PresetSlot[]> {
+    const presets: PresetSlot[] = [];
+    for (let s = 1; s <= this.model!.userPresets; s++) {
+      const f = await this.request(cmd.presetName(s), [CMD.GET_PRESET_NAME]);
+      presets.push({ slot: s, name: decodeAscii(f.data, 1), user: flags[s - 1] === 0xff });
+      onName?.();
+    }
+    return presets;
+  }
+
+  /** The live configuration, read page by page (nothing is changed in the session). */
+  private async readPages(onPage?: (n: number) => void): Promise<DeviceConfig> {
     const m = this.model!;
     const buf = new Uint8Array(m.pages * m.pageSize);
     for (let p = 0; p < m.pages; p++) {
@@ -251,10 +357,237 @@ export class DeviceSession extends Emitter<SessionEvents> {
       buf.set(f.data.subarray(1), p * m.pageSize);
       onPage?.(p + 1);
     }
-    this.snap.config = parseConfig(m, buf.subarray(0, m.configSize));
+    return parseConfig(m, buf.subarray(0, m.configSize));
+  }
+
+  async readConfig(onPage?: (n: number) => void): Promise<DeviceConfig> {
+    this.snap.config = await this.readPages(onPage);
     this.emit('config', this.snap.config);
     this.changed();
     return this.snap.config;
+  }
+
+  /** Reads `len` bytes of the settings memory, EEPROM_READ_MAX at a time (see eeprom.ts). */
+  async readEeprom(addr: number, len: number, onChunk?: () => void): Promise<Uint8Array> {
+    const out = new Uint8Array(len);
+    for (let o = 0; o < len; o += EEPROM_READ_MAX) {
+      const n = Math.min(EEPROM_READ_MAX, len - o);
+      const f = await this.request(cmd.eepromRead(addr + o, n), [CMD.EEPROM_READ]);
+      if (f.data.length < n) throw new Error(`mémoire 0x${(addr + o).toString(16)} : ${f.data.length} octets reçus au lieu de ${n}`);
+      out.set(f.data.subarray(0, n), o);
+      onChunk?.();
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ scan / verify / restore
+  /**
+   * Reads everything the device holds without changing anything (the sound is untouched): system
+   * settings and the content of every user preset, straight from the settings memory (eeprom.ts).
+   * Runs in the background after each full read-back: the status stays 'ready' and edits go on
+   * meanwhile. Before the memory layout is trusted, the live settings it keeps are compared with the
+   * configuration read from the pages; when they differ (another firmware), only the names are known
+   * (state 'partial'). A call during a scan reads everything again once it is over.
+   */
+  scan(): Promise<FoundState | null> {
+    if (this.scanning) { this.rescan = true; return this.scanning; }
+    const run = async (): Promise<FoundState | null> => {
+      let r: FoundState | null = null;
+      try {
+        do { this.rescan = false; r = await this.scanOnce(); } while (this.rescan && !this.isClosed());
+      } finally { this.scanning = null; }
+      return r;
+    };
+    this.scanning = run();
+    return this.scanning;
+  }
+
+  private async scanOnce(): Promise<FoundState | null> {
+    const m = this.model;
+    if (!m || !this.snap.config || this.snap.status === 'closed' || this.snap.status === 'locked') return null;
+    // the state found: what the device plays now and the preset list read with it
+    const at = Date.now();
+    const live = cloneConfig(this.snap.config);
+    const activePreset = this.snap.activePreset;
+    const slots = this.snap.presets.map((p) => ({ ...p }));
+    const users = slots.filter((p) => p.user);
+    const recordBytes = storedConfigBytes(m);
+    const chunks = Math.ceil(recordBytes / EEPROM_READ_MAX);
+    const sum: ScanSummary = { state: 'reading', done: 0, total: 1 + chunks * (1 + users.length), at, presets: 0 };
+    this.snap.scan = sum; this.changed();
+    const step = (): void => { sum.done = Math.min(sum.done + 1, sum.total); if (sum.done % 5 === 0) this.changed(); };
+    try {
+      const system = decodeUnitSystem(await this.readEeprom(0, UNIT_SYSTEM_BYTES)); step();
+      const layoutOk = await this.checkLiveRecord(m, recordBytes, step);
+      const presets: (UnitPreset | null)[] = Array.from({ length: m.userPresets }, () => null);
+      let read = 0, trusted = layoutOk;
+      if (layoutOk) {
+        for (const p of users) {
+          const rec = await this.readEeprom(presetRecordAddress(m, p.slot), recordBytes, step);
+          const cfg = configFromRecord(m, rec, live.delayUnit);
+          let name = p.name;
+          // the first byte marks a preset of the user, and the record holds its name too
+          if (rec[0] !== 0xff || nameKey(cfg.presetName) !== nameKey(name)) {
+            // stored elsewhere since the list was read? the name the device gives now tells
+            name = decodeAscii((await this.request(cmd.presetName(p.slot), [CMD.GET_PRESET_NAME])).data, 1);
+            if (rec[0] !== 0xff || nameKey(cfg.presetName) !== nameKey(name)) { trusted = false; break; }
+            const sp = this.snap.presets.find((x) => x.slot === p.slot);
+            if (sp) sp.name = name;
+          }
+          presets[p.slot - 1] = { slot: p.slot, name: name.trim(), config: cfg };
+          read++;
+        }
+      }
+      if (!trusted) presets.fill(null);
+      const found: FoundState = {
+        at: Date.now(), model: m.id, version: this.snap.version, activePreset, live, unit: { model: m.id, system, presets }, presetsRead: trusted,
+      };
+      this.found = found;
+      Object.assign(sum, { state: trusted ? 'done' : 'partial', done: sum.total, at: found.at, presets: trusted ? read : 0 });
+      this.changed();
+      this.emit('found', found);
+      return found;
+    } catch (e) {
+      if (!this.isClosed()) {
+        Object.assign(sum, { state: 'failed', at: Date.now(), error: (e as Error).message });
+        this.changed();
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Whether the live settings kept in the memory are those read from the pages, which proves the
+   * layout of eeprom.ts on this firmware. A read during which this session edited something does not
+   * count (the memory may lag behind by a few milliseconds): three clean reads at most.
+   */
+  private async checkLiveRecord(m: ModelSpec, recordBytes: number, step: () => void): Promise<boolean> {
+    let clean = 0;
+    for (let tries = 0; clean < 3 && tries < 40; tries++) {
+      if (tries) await sleep(250);
+      if (this.isClosed()) throw new Error('liaison fermée');
+      if (this.snap.status !== 'ready') continue; // a recall or an upload in progress
+      const edits = this.edits;
+      const rec = await this.readEeprom(presetRecordAddress(m, 0), recordBytes, tries ? undefined : step);
+      const cur = this.snap.config;
+      if (!cur) throw new Error('pas de configuration');
+      if (sameStoredSettings(configFromRecord(m, rec, cur.delayUnit), cur)) return true;
+      if (this.edits === edits && this.snap.status === 'ready') clean++;
+    }
+    if (clean < 3) throw new Error('appareil occupé : relecture impossible');
+    return false;
+  }
+
+  /** What was found, with user preset `slot` as this session just stored it (a new object: one handed out stays as it was). */
+  private foundSlot(slot: number, p: UnitPreset): void {
+    const f = this.found;
+    if (!f?.presetsRead) return;
+    const presets = f.unit.presets.slice();
+    presets[slot - 1] = p;
+    this.found = { ...f, unit: { ...f.unit, presets } };
+  }
+
+  /** Checks the device every `ms` milliseconds (0: stops) for changes made elsewhere (see verify). */
+  setWatch(ms: number): void {
+    this.opts.watchMs = ms > 0 ? ms : 0;
+    this.stopWatch();
+    if (this.opts.watchMs && this.snap.status !== 'closed' && this.snap.status !== 'idle') {
+      this.watchTimer = setInterval(() => { this.verify().catch(() => { /* next round */ }); }, this.opts.watchMs);
+    }
+  }
+  private stopWatch(): void { if (this.watchTimer) { clearInterval(this.watchTimer); this.watchTimer = null; } }
+  get watchMs(): number { return this.opts.watchMs; }
+
+  /**
+   * Compares the device with what the session holds: active preset, preset list (the names every few
+   * rounds) and live settings. A change made elsewhere (another editor on the other link, a control
+   * system) is taken over: 'config' and 'external' events, presets read again. Does nothing while this
+   * session edits (or edited less than 3 s ago), so its own edits are never mistaken for someone
+   * else's. Returns the change seen, or null.
+   */
+  async verify(): Promise<ExternalChange | null> {
+    const m = this.model;
+    if (!m || this.verifying || this.scanning || this.snap.status !== 'ready' || !this.snap.config) return null;
+    if (Date.now() - this.lastEditAt < this.opts.quietMs || this.queue.length > 1) return null;
+    this.verifying = true;
+    const edits = this.edits;
+    try {
+      const ap = (await this.request(cmd.activePreset(), [CMD.ACTIVE_PRESET])).data[0] ?? 0;
+      const info = await this.request(cmd.presetInfo(), [CMD.PRESET_INFO]);
+      const flagsMoved = this.snap.presets.some((p) => p.user !== (info.data[p.slot - 1] === 0xff));
+      const names = flagsMoved || ++this.rounds % VERIFY_NAMES_EVERY === 0 ? await this.readNames(info.data) : null;
+      const cfg = await this.readPages();
+      // an edit of this session went in meanwhile: what was read may predate it
+      if (this.edits !== edits || this.snap.status !== 'ready' || !this.snap.config) return null;
+      const cur = this.snap.config;
+      const presets = names
+        ? names.filter((p) => { const o = this.snap.presets.find((x) => x.slot === p.slot); return !o || o.user !== p.user || nameKey(o.name) !== nameKey(p.name); }).map((p) => p.slot)
+        : [];
+      const a = serializeConfig(cur), b = serializeConfig(cfg);
+      const liveMoved = a.length !== b.length || a.some((x, i) => x !== b[i]);
+      if (!liveMoved && ap === this.snap.activePreset && !presets.length) {
+        if (this.opts.scan && (!this.found || this.snap.scan?.state === 'failed')) void this.scan();
+        return null;
+      }
+      const change: ExternalChange = {
+        at: Date.now(), preset: ap !== this.snap.activePreset ? { from: this.snap.activePreset, to: ap } : null,
+        changes: liveMoved ? countChanges(cur, cfg) : 0, presets,
+      };
+      this.snap.activePreset = ap;
+      if (names) this.snap.presets = names;
+      if (liveMoved) { this.snap.config = cfg; this.emit('config', cfg); }
+      this.changed();
+      // a difference the edits do not show (header bytes...) is taken over without a word
+      if (change.preset || change.changes || change.presets.length) this.emit('external', change);
+      if (presets.length && this.opts.scan) void this.scan();
+      return change;
+    } finally { this.verifying = false; }
+  }
+
+  /**
+   * Puts back a state found earlier: the user presets that differ are rewritten (silently, page by
+   * page, only those), then the preset that was active then is recalled if another one is, and the
+   * live settings are made equal to those found. Presets stored since in slots that held the factory
+   * content then are kept (only a reset of every preset could clear them).
+   */
+  async restoreState(target: RestoreTarget): Promise<RestoreReport> {
+    const m = this.model!;
+    if (target.live.model !== m.id) throw new Error(`cet état est celui d’un ${MODELS[target.live.model].name}`);
+    const ap = target.activePreset;
+    if (ap !== undefined && !(Number.isInteger(ap) && ap >= 0 && ap <= m.userPresets)) throw new RangeError(`preset ${ap} hors limites`);
+    const now = target.presets && this.opts.scan ? await this.scan() : null; // what the device holds now
+    const toWrite: { slot: number; name: string; config: DeviceConfig }[] = [];
+    const kept: number[] = [];
+    for (let s = 1; target.presets && s <= m.userPresets; s++) {
+      const want = target.presets[s - 1] ?? null;
+      const have = now?.presetsRead ? now.unit.presets[s - 1] : undefined; // undefined: unknown
+      if (!want) {
+        if (have || (have === undefined && this.snap.presets.find((p) => p.slot === s)?.user)) kept.push(s);
+        continue;
+      }
+      if (want.config.model !== m.id) throw new Error(`preset U${String(s).padStart(2, '0')} : mauvais modèle`);
+      if (have && nameKey(have.name) === nameKey(want.name) && sameStoredSettings(have.config, want.config)) continue;
+      toWrite.push({ slot: s, name: want.name, config: want.config });
+    }
+    if (toWrite.length) {
+      this.setStatus('busy');
+      try {
+        for (const [i, p] of toWrite.entries()) {
+          this.snap.progress = { label: `Écriture du preset U${String(p.slot).padStart(2, '0')}`, done: i, total: toWrite.length }; this.changed();
+          await this.writePresetSlot(p.slot, p.config, p.name);
+        }
+      } finally { this.snap.progress = null; this.setStatus('ready'); }
+    }
+    const recalled = ap !== undefined && ap !== this.snap.activePreset;
+    if (recalled) await this.loadPreset(ap);
+    const changes = this.snap.config ? countChanges(this.snap.config, target.live) : 0;
+    await this.pushConfig(target.live, 'Retour à l’état trouvé');
+    if (toWrite.length) {
+      const info = await this.request(cmd.presetInfo(), [CMD.PRESET_INFO]);
+      this.snap.presets = await this.readNames(info.data);
+      this.changed();
+    }
+    return { written: toWrite.map((p) => p.slot), kept, recalled, changes };
   }
 
   async readSystem(): Promise<SystemInfo> {
@@ -333,6 +666,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
       this.snap.activePreset = n;
       const p = this.snap.presets.find((x) => x.slot === n);
       if (p) { p.name = name.trim(); p.user = true; }
+      if (this.snap.config) this.foundSlot(n, { slot: n, name: name.trim(), config: cloneConfig(this.snap.config) });
       this.changed();
     } finally { this.setStatus('ready'); }
   }
@@ -369,9 +703,19 @@ export class DeviceSession extends Emitter<SessionEvents> {
     return out;
   }
 
-  /** Downloads the whole unit: system settings, preset flags and the 20 user presets. */
+  /**
+   * Downloads the whole unit: system settings, preset flags and the 20 user presets. Read from the
+   * settings memory when this firmware allows it (the sound is untouched), else by recalling every
+   * preset in turn like the Windows editor.
+   */
   async downloadUnit(onProgress?: (done: number, total: number) => void): Promise<UnitFile> {
     const m = this.model!;
+    if (this.opts.scan) {
+      const f = await this.scan();
+      if (f?.presetsRead) {
+        return { model: m.id, system: f.unit.system, presets: f.unit.presets.map((p) => (p ? { ...p, config: cloneConfig(p.config) } : null)) };
+      }
+    }
     const sys = await this.request(cmd.eepromRead(0, UNIT_SYSTEM_BYTES), [CMD.EEPROM_READ]);
     const info = await this.request(cmd.presetInfo(), [CMD.PRESET_INFO]);
     const all = await this.readAllPresets(onProgress);
@@ -396,6 +740,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
     }
     const ps = this.snap.presets.find((x) => x.slot === slot);
     if (ps) { ps.name = name.trim(); ps.user = true; }
+    this.foundSlot(slot, { slot, name: name.trim(), config: parseConfig(m, img) });
     this.changed();
   }
 
@@ -477,6 +822,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
 
   async close(): Promise<void> {
     this.stopMeters();
+    this.stopWatch();
     try { if (this.snap.status !== 'closed') await Promise.race([this.request(cmd.logout(), [CMD.ACK]), new Promise((r) => setTimeout(r, 150))]); } catch { /* no reply to logout */ }
     this.failAll(new Error('liaison fermée'));
     await this.transport.close();

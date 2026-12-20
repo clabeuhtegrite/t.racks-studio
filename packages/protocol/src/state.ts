@@ -176,6 +176,12 @@ export function configToActions(cfg: DeviceConfig): Action[] {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** How many parameters differ between two configurations (diffActions without its link steps). */
+export function countChanges(from: DeviceConfig, to: DeviceConfig): number {
+  const links = (c: DeviceConfig): string => [...c.inputs, ...c.outputs].map((x) => x.link).join();
+  return diffActions(from, to).filter((a) => a.t !== 'link').length + (links(from) !== links(to) ? 1 : 0);
+}
+
 /**
  * The shortest list of actions that turns `from` into `to` (used for A/B comparisons, undo and to
  * recall scenes quickly). Link groups are cleared while the channels are written one by one, then

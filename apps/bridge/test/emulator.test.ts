@@ -6,7 +6,7 @@
 // passwords, which go back to the factory values.
 
 import { describe, expect, it } from 'vitest';
-import { DeviceSession, GAIN_RAW_0DB, masksFromLeaders, MODELS, type DeviceConfig } from '@dsp-studio/protocol';
+import { CMD, DeviceSession, encodeFrame, GAIN_RAW_0DB, masksFromLeaders, MODELS, sameStoredSettings, type DeviceConfig } from '@dsp-studio/protocol';
 import { tcpTransport } from '../src/transports.ts';
 
 const targets = (process.env.DSP_EMULATOR ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -87,6 +87,53 @@ describe.skipIf(!targets.length)('real firmware (emulator)', () => {
           await s.pushConfig(live);
         } finally { await s.close(); }
       }, T * 3);
+
+      it('proxy mode: reads every preset from the memory without recalling one, follows a change made elsewhere, goes back', async () => {
+        const s = await open(target);
+        let live: DeviceConfig, active: number, a: DeviceConfig, b: DeviceConfig;
+        try {
+          live = structuredClone(s.config!);
+          active = s.snap.activePreset;
+          // two presets stored without touching the sound, like another editor would have left them
+          a = structuredClone(live); a.inputs[1].gain = GAIN_RAW_0DB - 18; a.outputs[0].name = 'SCAN A'; a.presetName = 'SCAN A';
+          b = structuredClone(live); b.outputs[1].mute = !b.outputs[1].mute; b.outputs[0].delay = 321; b.presetName = 'SCAN B';
+          await s.writePresetSlot(19, a, 'SCAN A');
+          await s.writePresetSlot(20, b, 'SCAN B');
+        } finally { await s.close(); }
+
+        const t = await open(target);
+        try {
+          const ops: number[] = [];
+          t.on('frame', (f) => { if (f.dir === 'tx') ops.push(parseInt(f.hex.slice(0, 2), 16)); });
+          const f = await t.scan();
+          expect(t.snap.scan?.state).toBe('done');
+          expect(f?.presetsRead).toBe(true);
+          expect(f!.activePreset).toBe(active);
+          expect(f!.unit.presets[18]?.name.trim()).toBe('SCAN A');
+          expect(f!.unit.presets[19]?.name.trim()).toBe('SCAN B');
+          expect(sameStoredSettings(f!.unit.presets[18]!.config, a)).toBe(true);
+          expect(sameStoredSettings(f!.unit.presets[19]!.config, b)).toBe(true);
+          for (const p of f!.unit.presets) if (p) expect(t.snap.presets[p.slot - 1].user).toBe(true);
+          // nothing recalled: the sound never changed
+          expect(ops.filter((c) => c === CMD.LOAD_PRESET || c === CMD.LOAD_PRESET_ALT)).toEqual([]);
+          expect(settings(await t.readConfig())).toEqual(settings(live));
+
+          // a gain changed elsewhere (frame sent behind the session's back) is seen and taken over
+          const raw = GAIN_RAW_0DB - 7;
+          await t.transport.send(encodeFrame(CMD.GAIN, [1, raw & 0xff, raw >> 8], 0, t.snap.deviceId));
+          await new Promise((r) => setTimeout(r, 400));
+          const c = await t.verify();
+          expect(c?.changes).toBeGreaterThanOrEqual(1);
+          expect(t.config!.inputs[1].gain).toBe(raw);
+
+          // and back to the state found
+          await t.loadPreset(19);
+          const r = await t.restoreState({ activePreset: f!.activePreset, live: f!.live, presets: f!.unit.presets });
+          expect(r.written).toEqual([]);
+          expect(t.snap.activePreset).toBe(active);
+          expect(sameStoredSettings(await t.readConfig(), live)).toBe(true);
+        } finally { await t.close(); }
+      }, T * 2);
 
       it('locks with a password and refuses a wrong one', async () => {
         const s = await open(target);
