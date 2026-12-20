@@ -9,7 +9,7 @@ import {
 } from '@dsp-studio/protocol';
 import { confirmDialog, run, toast, useApp, useCanEdit, useDevice } from '../state/store.ts';
 import { go, useRoute } from '../state/route.ts';
-import { Badge, Button, Card, Field, Note, Segmented, Tabs, TextInput, Toggle } from '../ui/kit.tsx';
+import { Badge, Button, Card, Field, FitText, Note, Segmented, Tabs, TextInput, Toggle } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { allChannels, chan, colorOf, labelOf } from '../ui/channels.tsx';
 import { fmtIso, fmtIsoHz, presetLabel, stateLabel } from '../ui/format.ts';
@@ -76,8 +76,9 @@ function InfoCard({ mirror, snap, config }: { mirror: DeviceMirror; snap: Sessio
   const lock = snap.lock;
   const role = useApp((s) => s.role);
   const used = snap.presets.filter((p) => p.user).length;
-  const rows: [string, string][] = [
-    [t('Modèle'), t('{0} · {1} entrées, {2} sorties', m.name, m.inputs, m.outputs)],
+  // a value with several forms (longest first) takes the longest that fits its line
+  const rows: [string, string | string[]][] = [
+    [t('Modèle'), [t('{0} · {1} entrées, {2} sorties', m.name, m.inputs, m.outputs), `${m.name} · ${m.inputs} × ${m.outputs}`]],
     // the extended version usually repeats the short one, then adds the build date
     [t('Firmware'), (snap.version && snap.versionExt.startsWith(snap.version) ? snap.versionExt : [snap.version, snap.versionExt].filter(Boolean).join(' · ')) || '—'],
     [t('ID de l’appareil'), String(snap.system?.deviceId ?? snap.deviceId)],
@@ -92,7 +93,7 @@ function InfoCard({ mirror, snap, config }: { mirror: DeviceMirror; snap: Sessio
       <Button small icon="refresh" disabled={role !== 'admin'} onClick={() => run(t('Relecture de l’appareil'), () => mirror.call('sync'), t('Appareil relu'))}>{t('Relire')}</Button>
     }>
       <dl className="kv">
-        {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{Array.isArray(v) ? <FitText forms={v} /> : v}</dd></div>)}
       </dl>
     </Card>
   );

@@ -30,6 +30,10 @@ a.btn-plain, a.btn-ghost { color: var(--text); }
 .badge-btn { border: 0; cursor: pointer; font-family: inherit; }
 .badge-btn:hover { filter: brightness(1.15); }
 .cx-proxy { align-items: flex-start; }
+/* the active preset, then how far the sound is from it: the longest wording that fits the line */
+.px-active { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.px-active > span:first-child { flex: none; white-space: nowrap; }
+.px-active > .fit { flex: 1 1 0; }
 .cx-proxy input { margin-top: 1px; }
 
 /* ------------------------------------------------------------------ QR code */

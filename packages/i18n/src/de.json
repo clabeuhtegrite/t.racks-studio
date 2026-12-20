@@ -1141,5 +1141,15 @@
  "Correction : {0}": "Korrektur: {0}",
  "Aller à": "Gehe zu",
  "Les changements faits ailleurs (façade, autre logiciel, autre liaison) sont relus toutes les 20 secondes.": "Anderswo gemachte Änderungen (Bedienfeld, andere Software, andere Verbindung) werden alle 20 Sekunden zurückgelesen.",
- "Faits sur le DSP par sa façade, un autre logiciel ou une autre liaison, puis repris ici.": "Am DSP über sein Bedienfeld, andere Software oder eine andere Verbindung gemacht und hier übernommen."
+ "Faits sur le DSP par sa façade, un autre logiciel ou une autre liaison, puis repris ici.": "Am DSP über sein Bedienfeld, andere Software oder eine andere Verbindung gemacht und hier übernommen.",
+ "Vol.": "Vol.",
+ "Aucun traitement": "Keine Bearbeitung",
+ "Adresse pour les autres écrans": "Adresse für die anderen Bildschirme",
+ "Adresse": "Adresse",
+ "Sonder aussi chaque adresse du réseau local": "Auch jede Adresse des lokalen Netzwerks abfragen",
+ "Vitesse du son : {0} m/s": "Schallgeschwindigkeit: {0} m/s",
+ "Forts": "Laut",
+ "Corr. (1 h)": "Korr. (1 h)",
+ "Plage": "Bereich",
+ "identique": "identisch"
 }

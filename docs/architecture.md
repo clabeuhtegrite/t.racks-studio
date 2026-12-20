@@ -172,13 +172,19 @@ Sécurité :
 | `state/` | état global (appareil choisi, rôle, messages, dialogues) et navigation par adresse (`#/canal/3`, `#/appareil/liaisons`…) |
 | `views/` | les écrans : Vue globale, Console, Canaux, pages de tous les canaux (EQ graphique, Dynamique, Délais, Matrice), Presets, Bibliothèque, Appareil, Outils, Connexion, Mode proxy, Gain auto et écran DJ, Télécommande (téléphone et tablette), fiche imprimable |
 | `editors/` | éditeurs d’un canal : égaliseur paramétrique, filtres, dynamique, routage, EQ graphique |
-| `ui/` | composants : curseurs, champs de saisie, courbe de réponse tactile, vumètres, icônes, QR code (`qr.ts`, écrit ici pour ne dépendre d’aucun paquet) |
+| `ui/` | composants : curseurs, champs de saisie, courbe de réponse tactile, vumètres, icônes, QR code (`qr.ts`, écrit ici pour ne dépendre d’aucun paquet), textes qui gardent une seule ligne (`fit.ts`) |
 
 La copie locale (`mirror.ts`) applique chaque modification tout de suite à l’écran et l’envoie ; les
 modifications venues d’ailleurs sont appliquées aussi, et celles de cet écran encore en route sont
 rejouées par-dessus, de sorte que l’écran finit toujours exactement comme l’appareil. Elle gère aussi
 annuler / rétablir. Chaque modification ne recrée que les canaux touchés, ce
 qui garde l’interface fluide sur un téléphone.
+
+Sur un ordinateur, aucun libellé ne passe à la ligne ni n’est coupé. Un texte qui peut manquer de
+place a plusieurs formes, de la plus longue à la plus courte (« Sources A+C+D », puis « ← A+C+D » ;
+« Linkwitz-Riley −24 dB/oct », puis « Linkwitz-Riley −24 », puis « LR −24 ») : la plus longue qui
+tient dans la largeur que la page lui donne s’affiche, mesurée dans la police de l’écran (`FitText`
+et `Select` dans `ui/kit.tsx`), et la forme complète reste dans l’info-bulle.
 
 L’application est installable (manifeste et service worker dans `apps/web/public`) quand elle est
 servie en HTTPS, ou depuis `localhost`.
@@ -189,7 +195,7 @@ servie en HTTPS, ou depuis `localhost`.
 | --- | --- |
 | `npm test` | trames, codage des valeurs, fichiers `.prs` / `.unt` octet pour octet, courbes, session (sur le DSP virtuel), pont, gain automatique (dont deux vrais sets rejoués, voir [gain-auto-sets-reels.md](gain-auto-sets-reels.md)), et **conformité au firmware** : chaque commande mesurée sur le vrai firmware (fichiers `packages/protocol/test/fixtures/`) doit modifier les mêmes octets dans le DSP virtuel |
 | `npm run test:emulator` | 14 essais de la session sur le vrai firmware dans l’émulateur (voir [emulator/](../emulator/README.md)), dont la lecture des presets sans rappel et le retour à l’état trouvé |
-| `node apps/web/e2e/flows.cjs` | 48 vérifications dans un vrai navigateur, sur deux écrans à la fois (Playwright) |
+| `node apps/web/e2e/flows.cjs` | 53 vérifications dans un vrai navigateur, sur deux écrans à la fois (Playwright) |
 | `python3 emulator/selftest.py 206` | l’émulateur lui-même : premier allumage, réglages, preset, rallumage |
 
 Les mesures de conformité se refont avec `emulator/tools/mapper.py` ; les autres relevés du dossier

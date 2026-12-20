@@ -9,7 +9,7 @@ import {
 } from '@dsp-studio/protocol';
 import type { DeviceMirror } from '../client/mirror.ts';
 import { confirmDialog, useMeters } from '../state/store.ts';
-import { Badge, Button, Card, ParamRow, Segmented, Select, Stepper, Toggle, ValueField } from '../ui/kit.tsx';
+import { Badge, Button, Card, FitText, ParamRow, Segmented, Select, Stepper, Toggle, ValueField } from '../ui/kit.tsx';
 import { Slider } from '../ui/Slider.tsx';
 import { Meter, type MeterMark } from '../ui/Meter.tsx';
 import { delayParam, DELAY_UNIT_LABELS, fmtIso, fmtIsoHz, fmtSigned, P } from '../ui/format.ts';
@@ -22,16 +22,19 @@ interface EdProps { cfg: DeviceConfig; ch: number; mirror: DeviceMirror; disable
 
 // ------------------------------------------------------------------------------ crossover
 export const SLOPE_OPTIONS = SLOPES.map((s, i) => {
-  const [fam, db] = s.split(' ');
+  const [fam, raw] = s.split(' ');
+  const db = raw.replace('-', '−');
   const name = fam === 'BW' ? 'Butterworth' : fam === 'BL' ? 'Bessel' : 'Linkwitz-Riley';
-  return { value: i + 1, label: `${name} ${db.replace('-', '−')} dB/oct` };
+  // where the list is narrow: without the unit, then with the usual short names, then with the device's own (BL)
+  const abbr = fam === 'BW' ? 'BW' : fam === 'BL' ? 'Bessel' : 'LR';
+  return { value: i + 1, label: `${name} ${db} dB/oct`, fit: [`${name} ${db}`, `${abbr} ${db}`, `${fam === 'BL' ? 'BL' : abbr} ${db}`] };
 });
 const lastSlopes = new Map<string, number>();
 
 export function XoverEditor({ cfg, ch, mirror, disabled }: EdProps): React.JSX.Element {
   const c = chan(cfg, ch);
   const color = colorOf(cfg, ch);
-  const row = (kind: 'hpf' | 'lpf', x: Xover, title: string): React.JSX.Element => {
+  const row = (kind: 'hpf' | 'lpf', x: Xover, title: string, short: string): React.JSX.Element => {
     const key = `${mirror.key}:${ch}:${kind}`;
     const remembered = lastSlopes.get(key) ?? 10; // LK -24 by default
     const slope = x.slope || remembered;
@@ -44,7 +47,7 @@ export function XoverEditor({ cfg, ch, mirror, disabled }: EdProps): React.JSX.E
     return (
       <div className={`xover ${x.slope === 0 ? 'is-byp' : ''}`}>
         <div className="xover-head">
-          <h3>{title}</h3>
+          <h3><FitText forms={[title, short]} /></h3>
           <Toggle small tone="amber" on={x.slope === 0} disabled={disabled} title={x.slope === 0 ? t('Filtre contourné : touchez pour le remettre en service') : t('Contourner ce filtre')}
             onChange={(byp) => set({ slope: byp ? 0 : slope })}>{t('Bypass')}</Toggle>
         </div>
@@ -59,8 +62,8 @@ export function XoverEditor({ cfg, ch, mirror, disabled }: EdProps): React.JSX.E
   return (
     <Card title={t('Filtres (crossover)')} className="card-xover" subtitle={t('Passe-haut (coupe-bas) et passe-bas (coupe-haut), 20 pentes Butterworth, Bessel et Linkwitz-Riley.')}>
       <div className="xovers">
-        {row('hpf', c.hpf, t('Passe-haut (coupe-bas)'))}
-        {row('lpf', c.lpf, t('Passe-bas (coupe-haut)'))}
+        {row('hpf', c.hpf, t('Passe-haut (coupe-bas)'), t('Passe-haut'))}
+        {row('lpf', c.lpf, t('Passe-bas (coupe-haut)'), t('Passe-bas'))}
       </div>
     </Card>
   );
@@ -219,7 +222,7 @@ export function RoutingEditor({ cfg, ch, mirror, disabled }: EdProps): React.JSX
           return (
             <div key={i} className={`route-row ${on ? '' : 'is-off'}`}>
               <Toggle on={on} onChange={(v) => mirror.apply({ t: 'route', ch, mask: v ? o.route | (1 << i) : o.route & ~(1 << i) })} disabled={disabled} small>
-                {m.inputLabels[i]}{inp.name && inp.name !== m.inputLabels[i] ? ` · ${inp.name}` : ''}
+                {inp.name && inp.name !== m.inputLabels[i] ? <FitText forms={[`${m.inputLabels[i]} · ${inp.name}`, m.inputLabels[i]]} /> : m.inputLabels[i]}
               </Toggle>
               <Slider value={o.mix[i]} min={P.mix.min} max={P.mix.max} def={P.mix.def} onChange={(raw) => mirror.apply({ t: 'mix', ch, input: i, raw })}
                 disabled={disabled} label={t('Niveau de {0} dans {1}', m.inputLabels[i], labelOf(cfg, ch))} valueText={P.mix.fmt} color={colorOf(cfg, i)} />

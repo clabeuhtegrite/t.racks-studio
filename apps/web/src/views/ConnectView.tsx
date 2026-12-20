@@ -7,7 +7,7 @@ import { describeSource, DSP_TCP_PORT, MODELS, type DeviceInfo, type FoundModule
 import { confirmDialog, connectBridge, connectDevice, disconnectDevice, errorText, getState, login, promptDialog, run, selectDevice, toast, useApp } from '../state/store.ts';
 import { go } from '../state/route.ts';
 import { shareBases, ShareButton } from '../ui/QrShare.tsx';
-import { Badge, Button, Card, Field, Note, Segmented, Select, Spinner, Tabs, TextInput } from '../ui/kit.tsx';
+import { Badge, Button, Card, Field, FitText, Note, Segmented, Select, Spinner, Tabs, TextInput } from '../ui/kit.tsx';
 import { Icon, type IconName } from '../ui/icons.tsx';
 import { stateLabel } from '../ui/format.ts';
 import type { Backend, PortsInfo } from '../client/types.ts';
@@ -60,7 +60,7 @@ function ModeCard(): React.JSX.Element {
           <div><dt>{t('État')}</dt><dd>{status === 'online' ? <Badge tone="ok">{t('connecté')}</Badge> : <Badge tone="warn">{status === 'offline' ? t('injoignable, nouvel essai…') : t('connexion…')}</Badge>}</dd></div>
           <div><dt>{t('Version')}</dt><dd>{backend?.version || '—'}</dd></div>
           <div><dt>{t('Votre accès')}</dt><dd>{roleLabel(role)}</dd></div>
-          {lan.length > 0 && <div><dt>{t('Adresse à ouvrir sur les autres écrans')}</dt><dd>{lan.map((u) => <code key={u} className="block">{u}</code>)}</dd></div>}
+          {lan.length > 0 && <div><dt><FitText forms={[t('Adresse à ouvrir sur les autres écrans'), t('Adresse pour les autres écrans'), t('Adresse')]} /></dt><dd>{lan.map((u) => <code key={u} className="block">{u}</code>)}</dd></div>}
         </dl>
         <div className="row wrap">
           {lan.length > 0 && <ShareButton withText />}
@@ -127,7 +127,11 @@ function DeviceRow({ d, current, admin, operate, backend }: { d: DeviceInfo; cur
             </button>
           )}
         </div>
-        <div className="small muted">{tm(describeSource(d.spec))} · {stateLabel(d.state)}{d.presetName ? ` · ${d.presetName}` : ''}</div>
+        <FitText className="small muted" forms={[
+          `${tm(describeSource(d.spec))} · ${stateLabel(d.state)}${d.presetName ? ` · ${d.presetName}` : ''}`,
+          ...(d.presetName ? [`${tm(describeSource(d.spec))} · ${stateLabel(d.state)}`] : []),
+          stateLabel(d.state),
+        ]} />
         {d.state === 'offline' && d.error && <div className="small text-error">{errorText(d.error)}</div>}
       </div>
       <div className="dev-actions">
@@ -213,9 +217,9 @@ function AddOnBridge({ backend }: { backend: Backend }): React.JSX.Element {
       </Field>
     ),
     proxy: sandbox ? null : (
-      <label className="check cx-proxy" title={t('Lit tout ce que contient le DSP sans rien changer (le son continue), garde cet état dans la bibliothèque, suit les changements faits ailleurs et le reconnecte au démarrage du pont.')}>
+      <label className="check check-fit cx-proxy" title={t('Lit tout ce que contient le DSP sans rien changer (le son continue), garde cet état dans la bibliothèque, suit les changements faits ailleurs et le reconnecte au démarrage du pont.')}>
         <input type="checkbox" checked={proxy} onChange={(e) => setProxy(e.target.checked)} />
-        <span>{t('Mode proxy : reprendre le DSP tel qu’il est réglé et le garder connecté')}</span>
+        <FitText forms={[t('Mode proxy : reprendre le DSP tel qu’il est réglé et le garder connecté'), t('Mode proxy')]} />
       </label>
     ),
   };
@@ -260,9 +264,9 @@ function AddTcp({ backend, onAdd, idScan, id, setId, name, proxy }: AddProps): R
       <div className="row wrap">
         <Button icon="search" disabled={searching} onClick={search}>{searching ? t('Recherche sur le réseau…') : t('Rechercher sur le réseau')}</Button>
         {!sandbox && (
-          <label className="check">
+          <label className="check check-fit">
             <input type="checkbox" checked={sweep} onChange={(e) => setSweep(e.target.checked)} />
-            <span>{t('Sonder aussi chaque adresse du réseau local (plus long)')}</span>
+            <FitText forms={[t('Sonder aussi chaque adresse du réseau local (plus long)'), t('Sonder aussi chaque adresse du réseau local')]} />
           </label>
         )}
         {searching && <Spinner />}

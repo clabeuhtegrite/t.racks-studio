@@ -6,7 +6,7 @@ import { delayRawToMs, MODELS, SPEED_OF_SOUND, delayMsToRaw, type DelayUnit, typ
 import { useApp, useCanEdit, useDevice } from '../state/store.ts';
 import { go, useRoute } from '../state/route.ts';
 import type { DeviceMirror } from '../client/mirror.ts';
-import { Button, Card, Field, Segmented, Stepper, Tabs, TextInput, Toggle, ValueField } from '../ui/kit.tsx';
+import { Button, Card, Field, FitText, Segmented, Stepper, Tabs, TextInput, Toggle, ValueField } from '../ui/kit.tsx';
 import { Slider } from '../ui/Slider.tsx';
 import { delayParam, DELAY_UNIT_LABELS, fmtMs, fmtNumber, P, parseNumber } from '../ui/format.ts';
 import { ChannelChips, chan, colorOf, labelOf, titleOf } from '../ui/channels.tsx';
@@ -172,7 +172,7 @@ function AlignHelper({ cfg, mirror, disabled }: { cfg: DeviceConfig; mirror: Dev
             <span className="small muted">{delays[j] === null ? ' ' : `→ ${fmtMs(delays[j]!, 2)}`}</span>
           </Field>
         ))}
-        <Field label={t('Température (°C)')} result hint={t('Vitesse du son : {0} m/s (l’appareil compte {1} m/s pour l’affichage en m / ft).', fmtNumber(c, 1), fmtNumber(SPEED_OF_SOUND, 1))}>
+        <Field label={t('Température (°C)')} result hint={<FitText forms={[t('Vitesse du son : {0} m/s (l’appareil compte {1} m/s pour l’affichage en m / ft).', fmtNumber(c, 1), fmtNumber(SPEED_OF_SOUND, 1)), t('Vitesse du son : {0} m/s', fmtNumber(c, 1))]} />}>
           <TextInput value={temp} onChange={setTemp} inputMode="decimal" label={t('Température')} />
         </Field>
       </div>
