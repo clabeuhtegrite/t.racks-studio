@@ -257,7 +257,7 @@ export function GeqEditor({ cfg, ch, mirror, disabled, fill }: EdProps & { fill?
       </>}
     >
       <ResponseGraph freqs={freqs} curves={[{ id: 'geq', color, values: r.mag, width: 2.4, fill: true }]} mode="mag" range={[-15, 15]} height={170} fill={fill} label={t('Courbe du GEQ')} />
-      <div className="geq" ref={scroller}>
+      <div className={`geq ${fine ? 'has-values' : ''}`} ref={scroller}>
         {c.geq.map((raw, k) => (
           <div key={k} className={`geq-band ${raw !== 120 ? 'is-active' : ''}`}>
             <span className="geq-val">{fine ? fmtSigned(eqGainRawToDb(raw), 1) : ''}</span>

@@ -1,12 +1,12 @@
 // Parcours de bout en bout dans un vrai navigateur : deux écrans (ordinateur et téléphone) sur le
-// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 58 vérifications
+// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 60 vérifications
 // (connexion et déconnexion, synchronisation, annuler / rétablir, égaliseur, noms, liaisons,
 // presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
 // gain automatique, sa pause et l'écran DJ, marge avant le limiteur, mode proxy et retour à
 // l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement,
 // libellés jamais coupés ni sur deux lignes, même en 1180 et 1280 px, rien qui se chevauche ni
-// ne sort de sa carte de 1101 à 1279 px, tuiles de la vue globale sur téléphone, menu de la
-// tablette, les 31 fréquences de l'égaliseur graphique).
+// ne sort de sa carte de 1101 à 1279 px, tuiles et alertes de la vue globale sur téléphone, menu
+// de la tablette, les 31 fréquences et les 31 valeurs de l'égaliseur graphique).
 //
 //   npm start -- --data "$(mktemp -d)"        # un pont neuf, sans appareil mémorisé
 //   node apps/web/e2e/flows.cjs [adresse] [--appareils liste] [--lent n] [--captures dossier]
@@ -435,6 +435,31 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   }
   ok('vue globale, ordinateur de 1101 px et téléphones : noms de huit W en entier', cutNames.length === 0, cutNames.slice(0, 6).join(', '));
   ok('vue globale, ordinateur de 1101 px et téléphones : Mute à l’écart du canal et de son icône de liaison', links > 0 && touching.length === 0, touching.slice(0, 6).join(', ') || `${links} icônes`);
+  // the list of the outputs that compress, the eight of the 408: longer than the line of a phone, it goes on inside its
+  // badge and never past the card (an emulated DSP plays no sound, so nothing compresses there)
+  await A.evaluate(() => { location.hash = '#/dynamique/comp'; });
+  await wait(1200);
+  const compressAll = async (threshold, ratio) => {
+    for (const row of await A.locator('.dy-comp tbody tr').all()) {
+      await setField(row, 'Seuil', threshold);
+      await setField(row, 'Taux', ratio);
+    }
+  };
+  await compressAll('-40', '20');
+  const sound = DEVICES[1].startsWith('demo');
+  const past = [];
+  for (const [w, h] of [[390, 844], [360, 740], [320, 640]]) {
+    await B.setViewportSize({ width: w, height: h });
+    await wait(1200);
+    const badges = await B.evaluate(() => [...document.querySelectorAll('.gv-dev')].flatMap((dev) => {
+      const edge = dev.getBoundingClientRect().right - parseFloat(getComputedStyle(dev).paddingRight);
+      return [...dev.querySelectorAll('.gv-head .badge')].map((x) => ({ text: x.innerText.trim(), past: Math.round(x.getBoundingClientRect().right - edge) }));
+    }));
+    if (sound && !badges.some((x) => /^Compresseur\s: Out1, .*Out8$/s.test(x.text))) past.push(`${w} px : liste des huit sorties absente`);
+    for (const x of badges) if (x.past > 0) past.push(`${w} px « ${x.text} » +${x.past} px`);
+  }
+  ok('vue globale, téléphones : la liste des huit sorties qui compressent ne dépasse pas sa carte', past.length === 0, past.join(', '));
+  await compressAll('20', '1');
   await A.setViewportSize({ width: 1280, height: 720 });
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1500);
@@ -508,7 +533,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   // and the page does not scroll
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1200);
-  const typeValue = async (name, text) => { const f = A.getByRole('textbox', { name, exact: true }); await f.fill(text); await f.press('Enter'); await wait(400); };
+  const typeValue = async (name, text) => { await setField(A, name, text); await wait(400); };
   await typeValue('Délai', '680');
   await typeValue('Taux de compression', 'lim');
   const crowded = () => A.evaluate(() => {
@@ -547,24 +572,51 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   }
   ok('ordinateur de 1101 à 1279 px : rien ne se chevauche ni ne sort de sa carte, et la page ne défile pas (canaux, gain auto, dynamique, presets, connexion)', crowding.length === 0, crowding.slice(0, 6).join(' ; '));
   // the graphic EQ of an input: its 31 frequencies all shown, none on another
+  const bandTexts = (p, cls) => p.evaluate((c) => {
+    const geq = document.querySelector('.geq'), box = geq.getBoundingClientRect();
+    const slides = getComputedStyle(geq).overflowX === 'auto'; // on a phone the bands slide under the finger
+    geq.scrollLeft = 0;
+    const texts = [...geq.querySelectorAll(c)].filter((e) => e.textContent && getComputedStyle(e).visibility !== 'hidden').map((e) => {
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      return text.getBoundingClientRect();
+    });
+    const inside = (x) => x.top >= box.top - 1 && x.bottom <= box.bottom + 1 && x.left >= box.left - 1 && (slides || x.right <= box.right + 1);
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
+    return { shown: texts.filter(inside).length, over: texts.filter((a, i) => texts.some((b, j) => j > i && over(a, b))).length };
+  }, cls);
   const freqs = [];
   await A.evaluate(() => { location.hash = '#/canal/0'; });
   for (const [w, h] of [[1101, 600], [1280, 720], [1536, 864], [1720, 900]]) {
     await A.setViewportSize({ width: w, height: h });
     await wait(900);
-    const r = await A.evaluate(() => {
-      const box = document.querySelector('.ch-geq .geq').getBoundingClientRect();
-      const texts = [...document.querySelectorAll('.ch-geq .geq-f')].filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => {
-        const text = document.createRange();
-        text.selectNodeContents(e);
-        return text.getBoundingClientRect();
-      });
-      const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
-      return { shown: texts.filter((x) => x.bottom <= box.bottom + 1).length, over: texts.filter((a, i) => texts.some((b, j) => j > i && over(a, b))).length };
-    });
+    const r = await bandTexts(A, '.geq-f');
     if (r.shown !== 31 || r.over) freqs.push(`${w} px : ${r.shown} fréquences, ${r.over} sur une autre`);
   }
   ok('canal d’une entrée : les 31 fréquences de l’égaliseur graphique, sans se toucher', freqs.length === 0, freqs.join(', '));
+  // its exact values (« Valeurs »), with the longest ones side by side: on the page of the channel, on the page of the
+  // graphic EQ and on a phone
+  const values = [];
+  for (const [p, route, sizes] of [
+    [A, 'canal/0', [[1101, 600], [1280, 720], [1536, 864], [1720, 900]]], [A, 'geq/0', [[1101, 600], [1280, 720]]], [B, 'geq/0', [[390, 844]]],
+  ]) {
+    await p.setViewportSize({ width: sizes[0][0], height: sizes[0][1] });
+    await p.evaluate((x) => { location.hash = x; }, '#/' + route);
+    await wait(1200);
+    const faders = await p.getByRole('slider', { name: /^GEQ / }).all();
+    for (const [i, f] of faders.entries()) await f.press(i % 2 ? 'End' : 'Home');
+    await p.locator('.card-geq').getByRole('button', { name: 'Valeurs' }).click();
+    for (const [w, h] of sizes) {
+      await p.setViewportSize({ width: w, height: h });
+      await wait(900);
+      const r = await bandTexts(p, '.geq-val');
+      if (r.shown !== 31 || r.over) values.push(`${route} ${w} px : ${r.shown} valeurs entières, ${r.over} sur une autre`);
+    }
+    await p.locator('.card-geq').getByRole('button', { name: 'Réinitialiser' }).click();
+    await p.locator('.modal').getByRole('button', { name: 'Réinitialiser' }).click();
+    await wait(400);
+  }
+  ok('égaliseur graphique, « Valeurs » affiché : les 31 valeurs entières, sans se toucher (ordinateur et téléphone)', values.length === 0, values.join(', '));
   await A.setViewportSize({ width: 1280, height: 720 });
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1200);
