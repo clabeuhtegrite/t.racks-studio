@@ -249,7 +249,7 @@ export function GeqEditor({ cfg, ch, mirror, disabled, fill }: EdProps & { fill?
     <Card
       title={t('Égaliseur graphique 31 bandes · {0}', labelOf(cfg, ch))} className="card-geq"
       actions={<>
-        <Toggle small on={fine} onChange={setFine} title={t('Affiche les valeurs exactes sous les curseurs')}>{t('Valeurs')}</Toggle>
+        <Toggle small on={fine} onChange={setFine} title={t('Affiche les valeurs exactes au-dessus des curseurs')}>{t('Valeurs')}</Toggle>
         <Toggle small tone="amber" on={c.geqBypass} onChange={(on) => mirror.apply({ t: 'geqBypass', ch, on })} disabled={disabled}>{t('Bypass GEQ')}</Toggle>
         <Button small icon="refresh" disabled={disabled} onClick={async () => {
           if (await confirmDialog({ title: t('Réinitialiser le GEQ'), message: t('Remettre les 31 bandes de {0} à 0 dB ?', labelOf(cfg, ch)), ok: t('Réinitialiser'), danger: true })) mirror.apply({ t: 'geqReset', ch });

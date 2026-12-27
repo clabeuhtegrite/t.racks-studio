@@ -148,12 +148,17 @@ export function Card(p: { title?: ReactNode; actions?: ReactNode; children: Reac
 export function ValueField(p: { value: number; param: Param; onChange: (raw: number) => void; disabled?: boolean; label: string; className?: string; wide?: boolean }): React.JSX.Element {
   const [text, setText] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
-  const commit = (): void => {
-    if (text === null) return;
-    const v = p.param.parse(text);
+  const cancelled = useRef(false);
+  // leaving the field sends what was typed, once, whatever the way out (Enter, Tab, a click elsewhere); after Escape
+  // it is dropped
+  const leave = (): void => {
+    const typed = cancelled.current ? null : text;
+    cancelled.current = false;
+    setText(null);
+    if (typed === null) return;
+    const v = p.param.parse(typed);
     if (v === null) { setBad(true); setTimeout(() => setBad(false), 900); }
     else if (v !== p.value) p.onChange(Math.min(p.param.max, Math.max(p.param.min, v)));
-    setText(null);
   };
   return (
     <input
@@ -170,10 +175,10 @@ export function ValueField(p: { value: number; param: Param; onChange: (raw: num
         requestAnimationFrame(() => { if (document.activeElement === el) el.select(); });
       }}
       onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
+      onBlur={leave}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') { commit(); (e.target as HTMLInputElement).blur(); }
-        else if (e.key === 'Escape') { setText(null); (e.target as HTMLInputElement).blur(); }
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        else if (e.key === 'Escape') { cancelled.current = true; (e.target as HTMLInputElement).blur(); }
         else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
           const st = (p.param.step ?? 1) * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);

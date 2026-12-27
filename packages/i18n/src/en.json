@@ -323,7 +323,7 @@
  "Niveau de {0} dans {1}": "Level of {0} in {1}",
  "Niveau de {0}": "Level of {0}",
  "Égaliseur graphique 31 bandes · {0}": "31-band graphic EQ · {0}",
- "Affiche les valeurs exactes sous les curseurs": "Shows the exact values under the sliders",
+ "Affiche les valeurs exactes au-dessus des curseurs": "Shows the exact values above the sliders",
  "Valeurs": "Values",
  "Bypass GEQ": "Bypass GEQ",
  "Réinitialiser le GEQ": "Reset the GEQ",

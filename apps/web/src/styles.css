@@ -599,9 +599,10 @@ svg.is-disabled .g-handle, svg.is-disabled .g-pill { cursor: default; }
 .geq-band { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .geq-slider { width: 24px; height: 180px; }
 .geq-slider .sl-thumb { width: 22px; margin-left: -11px; }
-.geq-f { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.geq-f { font-size: 10px; color: var(--muted); white-space: nowrap; margin-top: 3px; } /* clear of the thumb of a fader at −12 dB */
 .geq-val { font-size: 9.5px; height: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .geq-band.is-active .geq-f, .geq-band.is-active .geq-val { color: var(--text); }
+.geq.has-values .geq-val { margin-bottom: 3px; } /* clear of the thumb of a fader at +12 dB */
 /* exact values: a card narrower than 31 times « −12,0 » shows every other one on a line above, and leaves both ends
    the room of a value wider than its band */
 @container (max-width: 930px) {
@@ -1084,7 +1085,7 @@ button.choice-item:hover { border-color: var(--accent); }
   /* graphic EQ of an input: the 31 faders take the room left */
   .ch-geq .card-geq .graph { display: none; }
   .ch-geq .geq { flex: 1 1 0; min-height: 96px; grid-template-columns: repeat(31, minmax(0, 1fr)); gap: 1px; overflow: hidden; padding-bottom: 0; }
-  .ch-geq .geq-slider { width: 100%; height: auto; flex: 1 1 0; min-height: 40px; }
+  .ch-geq .geq-slider { width: 100%; height: auto; flex: 1 1 0; min-height: 34px; }
   .ch-geq .geq-slider .sl-thumb { width: 14px; margin-left: -7px; }
   /* the line of the exact values is there only while they are shown */
   .ch-geq .geq-val:empty { display: none; }
