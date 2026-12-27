@@ -68,7 +68,7 @@ Windows-Editors ([wo Sie was finden](docs/parite-logiciel-windows.md), auf Franz
 - „Ausgänge stummschalten“ mit einem Tipp, Delay-Ausrichtung nach Entfernungen,
   Frequenzweichen-Assistent für 2 oder 3 Wege, Delay- und Wellenlängenrechner.
 - Druckbares Einstellungsblatt (oder PDF).
-- Am Computer passt jede Seite auf den Bildschirm, ohne Scrollen (von 1280 × 600 bis zum
+- Am Computer passt jede Seite auf den Bildschirm, ohne Scrollen (von 1101 × 600 bis zum
   Breitbild); auf Smartphone und Tablet liest sie sich von oben nach unten.
 - Helles und dunkles Farbschema, als App auf Smartphone und Tablet installierbar (über HTTPS).
 - Automatischer Pegelausgleich für Vinyl-Sets: die Bridge gleicht den Pegel von Platte zu Platte
@@ -219,7 +219,7 @@ npm test                      # Unit-Tests: Protokoll, Firmware-Konformität, Br
 npm run typecheck
 npm run dev:bridge            # eine Bridge mit eigenen Daten (.dev/), dann in einem anderen Terminal:
 npm run dev                   # die Oberfläche mit Hot Reload, auf http://localhost:5173
-node apps/web/e2e/flows.cjs   # 54 End-to-End-Prüfungen im Browser (Playwright, Bridge gestartet)
+node apps/web/e2e/flows.cjs   # 58 End-to-End-Prüfungen im Browser (Playwright, Bridge gestartet)
 ```
 
 | Ordner | |

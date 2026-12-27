@@ -31,7 +31,8 @@ const nav = (): NavItem[] => [
   { view: 'vue', label: t('Vue globale'), icon: 'overview', group: 'live', mobile: true },
   { view: 'console', label: t('Console'), icon: 'console', group: 'live', mobile: true },
   { view: 'niveau', label: t('Gain auto'), icon: 'gauge', group: 'live' },
-  { view: 'telecommande', label: t('Télécommande'), icon: 'remote', group: 'live' },
+  // a soft hyphen (it shows only where the word breaks): the rail of a tablet is narrower than this word
+  { view: 'telecommande', label: t('Télé\u00adcommande'), icon: 'remote', group: 'live' },
   { view: 'canal', label: t('Canaux'), icon: 'eq', group: 'sound', mobile: true },
   { view: 'geq', label: t('EQ graphique'), icon: 'geq', group: 'sound' },
   { view: 'dynamique', label: t('Dynamique'), icon: 'dynamics', group: 'sound' },

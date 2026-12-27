@@ -72,15 +72,17 @@ messages que le firmware adresse au module (son adresse IP au démarrage).
 
 ## Tests d’intégration
 
-Avec les deux appareils émulés lancés :
+Avec les deux appareils émulés lancés (attendez leur ligne « Prêt en … s » : le port répond avant que
+le firmware ait démarré) :
 
 ```sh
 DSP_EMULATOR=localhost:9761,localhost:9762 npm run test:emulator
 ```
 
-12 essais sur le vrai firmware : lecture complète, réglages, écriture directe d’un preset, rappel,
-sauvegarde et restauration complètes (.unt) avec retour aux réglages d’usine, verrouillage, compteur
-PTS, ID et IP, copie de canal. Sans `DSP_EMULATOR`, ces tests sont ignorés.
+14 essais sur le vrai firmware, 7 par appareil : lecture complète, réglages, écriture directe d’un
+preset et rappel ; sauvegarde et restauration complètes (.unt) avec retour aux réglages d’usine ; mode
+proxy (presets lus sans rappel, changement fait ailleurs, retour à l’état trouvé) ; verrouillage ;
+compteur PTS ; ID et IP ; copie de canal. Sans `DSP_EMULATOR`, ces tests sont ignorés.
 
 ## Ce qui est émulé
 

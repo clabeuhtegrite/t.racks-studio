@@ -67,7 +67,7 @@ anglais ou allemand, et garde chaque menu, dialogue et réglage du logiciel Wind
 - « Couper les sorties » d’un geste, alignement des délais par les distances, assistant de filtrage 2
   ou 3 voies, calculs de délai et de longueur d’onde.
 - Fiche des réglages imprimable (ou en PDF).
-- Sur un ordinateur, chaque page tient sur l’écran, sans défiler (de 1280 × 600 à l’écran large) ;
+- Sur un ordinateur, chaque page tient sur l’écran, sans défiler (de 1101 × 600 à l’écran large) ;
   sur un téléphone ou une tablette, elle se lit de haut en bas.
 - Thèmes clair et sombre, application installable sur téléphone et tablette (en HTTPS).
 - Gain automatique pour les sets vinyles : le pont égalise doucement le niveau d’un disque à l’autre
@@ -215,7 +215,7 @@ npm test                      # tests : protocole, conformité au firmware, pont
 npm run typecheck
 npm run dev:bridge            # un pont avec ses propres données (.dev/), puis dans un autre terminal :
 npm run dev                   # l’interface avec rechargement à chaud, sur http://localhost:5173
-node apps/web/e2e/flows.cjs   # 54 vérifications de bout en bout dans un navigateur (Playwright, pont lancé)
+node apps/web/e2e/flows.cjs   # 58 vérifications de bout en bout dans un navigateur (Playwright, pont lancé)
 ```
 
 | Dossier | |
