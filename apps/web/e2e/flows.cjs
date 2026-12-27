@@ -1,7 +1,7 @@
 // Parcours de bout en bout dans un vrai navigateur : deux écrans (ordinateur et téléphone) sur le
-// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 60 vérifications
-// (connexion et déconnexion, synchronisation, annuler / rétablir, égaliseur, noms, liaisons,
-// presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
+// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 62 vérifications
+// (connexion et déconnexion, synchronisation, champs de valeur, annuler / rétablir, égaliseur, noms,
+// liaisons, presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
 // gain automatique, sa pause et l'écran DJ, marge avant le limiteur, mode proxy et retour à
 // l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement,
 // libellés jamais coupés ni sur deux lignes, même en 1180 et 1280 px, rien qui se chevauche ni
@@ -43,6 +43,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     p.on('pageerror', (e) => errors.push(`${n}: ${e.message}`));
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`${n}: ${m.text()}`); });
   }
+  const sent = []; // the changes that the computer sends
+  A.on('websocket', (ws) => ws.on('framesent', (f) => { if (/"t":"action"/.test(String(f.payload))) sent.push(String(f.payload)); }));
   await A.goto(BASE + '#/connexion');
   await B.goto(BASE + '#/console');
   await wait(1500);
@@ -88,10 +90,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   await wait(600);
   ok('se connecter depuis l’interface : la console revient', (await B.locator('.strip').count()) === 8 && (await A.locator('.strip').count()) === 8);
 
-  // 1. gain sync between screens
+  // 1. gain sync between screens; Enter sends the value once, Escape gives up what was typed
+  const already = sent.length;
   await setField(A, 'Volume InA', '-6');
   await wait(600);
   ok('volume envoyé et affiché sur un autre écran', (await field(B, 'Volume InA').inputValue()) === '−6,0 dB', await field(B, 'Volume InA').inputValue());
+  const once = sent.length - already;
+  await field(A, 'Volume InA').click();
+  await field(A, 'Volume InA').fill('-20');
+  await field(A, 'Volume InA').press('Escape');
+  await wait(600);
+  const shown = await field(A, 'Volume InA').inputValue();
+  ok('champ de valeur : Entrée envoie une seule fois, Échap n’envoie rien et rend la valeur', once === 1 && sent.length - already === 1 && shown === '−6,0 dB', `Entrée ${once} envoi(s), Échap ${sent.length - already - once}, ${shown}`);
 
   // 2. mute sync
   await A.locator('.strip').first().getByRole('button', { name: 'Mute' }).click();
@@ -582,8 +592,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
       return text.getBoundingClientRect();
     });
     const inside = (x) => x.top >= box.top - 1 && x.bottom <= box.bottom + 1 && x.left >= box.left - 1 && (slides || x.right <= box.right + 1);
-    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
-    return { shown: texts.filter(inside).length, over: texts.filter((a, i) => texts.some((b, j) => j > i && over(a, b))).length };
+    const over = (a, b, x, y) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > x && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > y;
+    const thumbs = [...geq.querySelectorAll('.sl-thumb')].map((e) => e.getBoundingClientRect());
+    return {
+      shown: texts.filter(inside).length,
+      over: texts.filter((a, i) => texts.some((b, j) => j > i && over(a, b, 0, 3))).length,
+      hidden: texts.filter((a) => thumbs.some((t) => over(a, t, 1, 1))).length,
+    };
   }, cls);
   const freqs = [];
   await A.evaluate(() => { location.hash = '#/canal/0'; });
@@ -595,8 +610,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
   }
   ok('canal d’une entrée : les 31 fréquences de l’égaliseur graphique, sans se toucher', freqs.length === 0, freqs.join(', '));
   // its exact values (« Valeurs »), with the longest ones side by side: on the page of the channel, on the page of the
-  // graphic EQ and on a phone
-  const values = [];
+  // graphic EQ and on a phone; at either end of its travel, the thumb of a fader covers neither a value nor a frequency
+  const values = [], thumbed = [];
   for (const [p, route, sizes] of [
     [A, 'canal/0', [[1101, 600], [1280, 720], [1536, 864], [1720, 900]]], [A, 'geq/0', [[1101, 600], [1280, 720]]], [B, 'geq/0', [[390, 844]]],
   ]) {
@@ -611,12 +626,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
       await wait(900);
       const r = await bandTexts(p, '.geq-val');
       if (r.shown !== 31 || r.over) values.push(`${route} ${w} px : ${r.shown} valeurs entières, ${r.over} sur une autre`);
+      const f = await bandTexts(p, '.geq-f');
+      if (r.hidden || f.hidden) thumbed.push(`${route} ${w} px : ${r.hidden} valeurs, ${f.hidden} fréquences`);
     }
     await p.locator('.card-geq').getByRole('button', { name: 'Réinitialiser' }).click();
     await p.locator('.modal').getByRole('button', { name: 'Réinitialiser' }).click();
     await wait(400);
   }
   ok('égaliseur graphique, « Valeurs » affiché : les 31 valeurs entières, sans se toucher (ordinateur et téléphone)', values.length === 0, values.join(', '));
+  ok('égaliseur graphique : le bouton d’un curseur à fond ne couvre ni valeur ni fréquence', thumbed.length === 0, thumbed.join(', '));
   await A.setViewportSize({ width: 1280, height: 720 });
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1200);
