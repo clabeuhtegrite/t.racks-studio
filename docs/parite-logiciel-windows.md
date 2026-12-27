@@ -1,7 +1,7 @@
 # Correspondance avec le logiciel Windows
 
 Chaque menu, dialogue et réglage du « the t.racks DSP 206 / 408 Processor Editor » v1.05, y compris
-ceux que le logiciel cache (menus `Visible=False` de ses fenêtres), et où le retrouver dans DSP
+ceux que le logiciel cache (menus `Visible=False` de ses fenêtres), et où le retrouver dans t.racks
 Studio. L’inventaire vient des fenêtres de l’éditeur lui-même ; les plages et les pas de chaque
 réglage sont repris de ses tables.
 
@@ -13,7 +13,7 @@ tests d’intégration ou parcours dans le navigateur) ; « appareil » = à con
 
 | Logiciel Windows | t.racks Studio | Firmware |
 | --- | --- | --- |
-| Boutons InA … InD, Out1 … Out8 (page d’un canal) | **Canaux** (flèches ou liste pour changer de canal) ; toucher une tranche de la **Console** ouvre son canal | ✓ |
+| Boutons InA … InD, Out1 … Out8 (page d’un canal) | **Canaux** (pastilles ou flèches pour changer de canal) ; toucher une tranche de la **Console** ouvre son canal | ✓ |
 | Volume du canal (curseur et saisie) | Console et Canaux > Niveau, polarité et délai | ✓ |
 | Mute | Console et Canaux | ✓ |
 | Polarité (正向 / inverse) | Console et Canaux | ✓ |
@@ -36,7 +36,7 @@ tests d’intégration ou parcours dans le navigateur) ; « appareil » = à con
 | Schéma bloc (menu caché 方塊圖) | **Vue globale** : traitements actifs de chaque canal, avec son niveau ; Canaux : chaîne du signal du canal | — |
 | Zone preset : numéro et nom du preset en cours | En-tête de chaque écran (badge du preset) et **Presets** | ✓ |
 | Bouton Recall (dialogue « Load Preset » F00, U01 … U20) | Presets > Rappeler | ✓ |
-| Bouton Store (dialogues « Store Preset » et nom du preset, 14 caractères) | Presets > Enregistrer ici (nom de 14 caractères, accents retirés comme sur l’appareil) | ✓ |
+| Bouton Store (dialogues « Store Preset » et nom du preset, 14 caractères) | Presets > Enregistrer dans une mémoire… (nom de 14 caractères, accents retirés comme sur l’appareil) | ✓ |
 | État de la connexion (未連機 / connecté) | Indicateur d’état dans l’en-tête ; écran **Connexion** | ✓ |
 | « You Must Connect First !! » | Les réglages ne s’affichent qu’une fois connecté ; l’écran Connexion s’ouvre sinon | — |
 | Barre de progression (fenêtre Process) | Indicateur de progression des opérations longues | — |
@@ -63,7 +63,7 @@ tests d’intégration ou parcours dans le navigateur) ; « appareil » = à con
 | Setting ID (menu caché) et Network Setup (ID 1 … 250, adresse IP) | Appareil > Général > Réseau (pris en compte au prochain allumage, comme sur l’appareil) | ✓ |
 | Test Tone (bruit rose, bruit blanc, sinus 20 Hz … 20 kHz, retour aux entrées) | Appareil > Générateur | ✓ |
 | Channel Name (nom d’un canal, 8 caractères) et liste des noms | Appareil > Noms des canaux ; Canaux > Renommer | ✓ |
-| Langue (anglais, chinois simplifié ou traditionnel, menu caché) | Interface en français | — |
+| Langue (anglais, chinois simplifié ou traditionnel, menu caché) | Français, anglais ou allemand : la langue du navigateur au départ, puis au choix en bas du menu ou dans Outils > Préférences | — |
 | Aide > Code RS-232 (table des commandes série) | Outils > Code RS-232, avec générateur de trames prêt à copier | ✓ |
 | Aide > Memo Show (liste des messages, caché) | Outils > Journal (copie, effacement) | — |
 | Aide > HidData (trames échangées, caché) | Outils > Trames (pause, filtre des vumètres, copie, téléchargement) | ✓ |
@@ -76,7 +76,7 @@ tests d’intégration ou parcours dans le navigateur) ; « appareil » = à con
 
 ## Différences voulues
 
-- L’interface est en français.
+- L’interface est en français, en anglais ou en allemand, mais pas en chinois.
 - La copie de canal accepte plusieurs destinations d’un coup (le logiciel Windows : une à la fois).
 - Les noms (canaux, presets) sont nettoyés comme l’appareil les stocke : sans accents, caractères
   ASCII seulement. Ce qui s’affiche est exactement ce que l’appareil garde.
@@ -98,6 +98,12 @@ tests d’intégration ou parcours dans le navigateur) ; « appareil » = à con
 - Fiche des réglages imprimable (ou en PDF).
 - Marge avant le compresseur et le limiteur de chaque sortie, dans la Vue globale, avec leurs seuils
   marqués sur les vumètres (le logiciel Windows n’allume que le témoin Limit quand ils agissent).
+- Mode proxy pour un DSP déjà installé et réglé : tout ce qu’il contient est lu, ses 20 presets
+  compris, sans rien changer au son ; cet « état trouvé » reste dans la bibliothèque et un bouton y
+  revient. Les changements faits ailleurs (logiciel Windows, autre liaison) sont repris, et le pont
+  se reconnecte tout seul après une coupure.
+- Écran Télécommande pour téléphone et tablette (volumes, mutes, presets et gain automatique en gros
+  boutons), ouvert par un QR code affiché sur l’ordinateur.
 - Gain automatique (page Gain auto) : le pont ajuste doucement le gain des entrées de la table de
   mixage pour garder le même niveau d’un disque à l’autre, et un écran DJ plein écran dit quand
   toucher au gain de la table (avec une pause de 5 minutes) ; bilan de la soirée et compte des
