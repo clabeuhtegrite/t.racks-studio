@@ -1,11 +1,12 @@
 // Parcours de bout en bout dans un vrai navigateur : deux écrans (ordinateur et téléphone) sur le
-// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 53 vérifications
+// même pont. Les appareils s'ajoutent depuis l'écran Connexion, puis 58 vérifications
 // (connexion et déconnexion, synchronisation, annuler / rétablir, égaliseur, noms, liaisons,
 // presets, fichiers .prs, bibliothèque, générateur, verrouillage, second appareil, vue globale,
 // gain automatique, sa pause et l'écran DJ, marge avant le limiteur, mode proxy et retour à
 // l'état trouvé, QR code et écran télécommande du téléphone, pages d'ordinateur sans défilement,
 // libellés jamais coupés ni sur deux lignes, même en 1180 et 1280 px, rien qui se chevauche ni
-// ne sort de sa carte de 1101 à 1279 px).
+// ne sort de sa carte de 1101 à 1279 px, tuiles de la vue globale sur téléphone, menu de la
+// tablette, les 31 fréquences de l'égaliseur graphique).
 //
 //   npm start -- --data "$(mktemp -d)"        # un pont neuf, sans appareil mémorisé
 //   node apps/web/e2e/flows.cjs [adresse] [--appareils liste] [--lent n] [--captures dossier]
@@ -407,6 +408,33 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     return { names: texts.filter((e) => e.matches('.gv-ch-sub')).map((e) => e.textContent), cut: texts.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent) };
   });
   ok('vue globale étroite : noms des canaux (huit W) et volumes en entier', whole.names.includes('WWWWWWWW') && whole.cut.length === 0, whole.cut.join(', ') || whole.names.join(', '));
+  // the same tiles on the narrowest computer and on phones: the names whole, and the mute clear of the channel and of
+  // its link icon (Out1 and Out2 of the 206 are linked)
+  const cutNames = [], touching = [];
+  let links = 0;
+  await B.evaluate(() => { location.hash = '#/vue'; });
+  for (const [p, w, h] of [[A, 1180, 720], [A, 1101, 600], [B, 390, 844], [B, 360, 740]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await wait(1500);
+    const tiles = await p.evaluate(() => [...document.querySelectorAll('.gv-ch')].map((tile) => {
+      const id = tile.querySelector('.gv-ch-id'), name = tile.querySelector('.gv-ch-sub'), icon = id.querySelector('.icon');
+      const text = document.createRange();
+      text.selectNodeContents(id);
+      const right = Math.max(text.getBoundingClientRect().right, icon ? icon.getBoundingClientRect().right : 0);
+      return {
+        id: id.textContent, name: name.textContent.trim(), cut: name.scrollWidth > name.clientWidth + 1, linked: !!icon,
+        gap: tile.querySelector('.gv-ch-head .tg').getBoundingClientRect().left - right,
+      };
+    }));
+    links += tiles.filter((x) => x.linked).length;
+    if (!tiles.some((x) => x.name === 'WWWWWWWW')) cutNames.push(`${w} px : nom absent`);
+    for (const x of tiles) {
+      if (x.cut) cutNames.push(`${w} px ${x.id} « ${x.name} »`);
+      if (x.gap < 4) touching.push(`${w} px ${x.id} ${x.gap.toFixed(1)} px`);
+    }
+  }
+  ok('vue globale, ordinateur de 1101 px et téléphones : noms de huit W en entier', cutNames.length === 0, cutNames.slice(0, 6).join(', '));
+  ok('vue globale, ordinateur de 1101 px et téléphones : Mute à l’écart du canal et de son icône de liaison', links > 0 && touching.length === 0, touching.slice(0, 6).join(', ') || `${links} icônes`);
   await A.setViewportSize({ width: 1280, height: 720 });
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1500);
@@ -518,6 +546,25 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     }
   }
   ok('ordinateur de 1101 à 1279 px : rien ne se chevauche ni ne sort de sa carte, et la page ne défile pas (canaux, gain auto, dynamique, presets, connexion)', crowding.length === 0, crowding.slice(0, 6).join(' ; '));
+  // the graphic EQ of an input: its 31 frequencies all shown, none on another
+  const freqs = [];
+  await A.evaluate(() => { location.hash = '#/canal/0'; });
+  for (const [w, h] of [[1101, 600], [1280, 720], [1536, 864], [1720, 900]]) {
+    await A.setViewportSize({ width: w, height: h });
+    await wait(900);
+    const r = await A.evaluate(() => {
+      const box = document.querySelector('.ch-geq .geq').getBoundingClientRect();
+      const texts = [...document.querySelectorAll('.ch-geq .geq-f')].filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => {
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        return text.getBoundingClientRect();
+      });
+      const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
+      return { shown: texts.filter((x) => x.bottom <= box.bottom + 1).length, over: texts.filter((a, i) => texts.some((b, j) => j > i && over(a, b))).length };
+    });
+    if (r.shown !== 31 || r.over) freqs.push(`${w} px : ${r.shown} fréquences, ${r.over} sur une autre`);
+  }
+  ok('canal d’une entrée : les 31 fréquences de l’égaliseur graphique, sans se toucher', freqs.length === 0, freqs.join(', '));
   await A.setViewportSize({ width: 1280, height: 720 });
   await A.evaluate(() => { location.hash = '#/canal/4'; });
   await wait(1200);
@@ -550,6 +597,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms * FACTOR));
     }
   }
   ok('ordinateur : chaque page tient sur l’écran, sans défiler (1536×864, 1280×600, 1101×600)', scrolls.length === 0, scrolls.join(', '));
+
+  // 25. tablet: each word of the side menu keeps inside its box, in the three languages
+  const menu = [];
+  for (const locale of ['fr-FR', 'en-GB', 'de-DE']) {
+    const ctxC = await browser.newContext({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true, locale });
+    const C = await ctxC.newPage();
+    await C.goto(BASE + '#/vue');
+    await C.locator('.rail .nav-link').first().waitFor();
+    await wait(500);
+    menu.push(...await C.evaluate(() => [...document.querySelectorAll('.rail .nav-link')].filter((a) => {
+      const cs = getComputedStyle(a), box = a.getBoundingClientRect(), text = document.createRange();
+      text.selectNodeContents(a.querySelector('span'));
+      const b = text.getBoundingClientRect();
+      return b.left < box.left + parseFloat(cs.paddingLeft) - 0.5 || b.right > box.right - parseFloat(cs.paddingRight) + 0.5;
+    }).map((a) => a.textContent)));
+    await ctxC.close();
+  }
+  ok('tablette : chaque mot du menu tient dans sa case (français, anglais, allemand)', menu.length === 0, menu.join(', '));
 
   console.log(results.join('\n'));
   console.log(errors.length ? 'ERREURS :\n' + errors.join('\n') : 'aucune erreur JavaScript');

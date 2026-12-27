@@ -868,6 +868,19 @@ button.choice-item:hover { border-color: var(--accent); }
   .gv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .gv-ch { padding: 8px 9px 9px; }
   .gv-dyn { font-size: 11.5px; }
+  /* named channels: the name on a line of its own under the channel and its mute, as on a computer, so that eight
+     characters always show in full */
+  .gv-dev.has-names .gv-ch-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .gv-dev.has-names .gv-ch-name { grid-area: 1 / 1 / 2 / 3; display: grid; grid-template-rows: 30px auto; align-items: center; justify-items: stretch; }
+  .gv-dev.has-names .gv-ch-head .tg { grid-area: 1 / 2; z-index: 1; }
+  .gv-dev.has-names .gv-ch-sub { line-height: 15px; }
+}
+/* the narrowest phones: the mute of a channel keeps clear of its id and of its link icon, tighter, then with its
+   icon alone (the text stays for screen readers) */
+@container (max-width: 320px) { .gv-ch-head .tg { gap: 4px; padding: 0 8px; } }
+@container (max-width: 300px) {
+  .gv-ch-head .tg { width: 36px; padding: 0; }
+  .gv-ch-head .tg > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @container (max-width: 460px) {
   .prow, .route-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
@@ -1062,8 +1075,10 @@ button.choice-item:hover { border-color: var(--accent); }
   /* graphic EQ of an input: the 31 faders take the room left */
   .ch-geq .card-geq .graph { display: none; }
   .ch-geq .geq { flex: 1 1 0; min-height: 96px; grid-template-columns: repeat(31, minmax(0, 1fr)); gap: 1px; overflow: hidden; padding-bottom: 0; }
-  .ch-geq .geq-slider { width: 100%; height: auto; flex: 1 1 0; min-height: 60px; }
+  .ch-geq .geq-slider { width: 100%; height: auto; flex: 1 1 0; min-height: 48px; }
   .ch-geq .geq-slider .sl-thumb { width: 14px; margin-left: -7px; }
+  /* the line of the exact values is there only while they are shown */
+  .ch-geq .geq-val:empty { display: none; }
 
   /* ---- console: the strips share the width, the faders take the height of the screen */
   .cs-page .console { flex: 1 1 auto; min-height: 0; align-items: stretch; padding-bottom: 0; }
@@ -1308,8 +1323,12 @@ button.choice-item:hover { border-color: var(--accent); }
   .gv-page[data-fit~="4"] .gv-dev.has-names .gv-ch-name { grid-template-rows: 24px auto; }
   .gv-page[data-fit~="4"] .gv-ch-head .tg { height: 24px; }
   .gv-page[data-fit~="5"] > .page-head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  /* narrow EQ cards: every other frequency label, the reset button keeps its icon */
-  @container (max-width: 900px) { .ch-geq .geq-band:nth-child(even) .geq-f { visibility: hidden; } }
+  /* graphic EQ card too narrow for its 31 frequencies side by side: every other one goes on a second line */
+  @container (max-width: 800px) {
+    .ch-geq .geq { padding-bottom: 11px; }
+    .ch-geq .geq-band:nth-child(even) .geq-f { position: relative; top: 11px; }
+  }
+  /* narrow parametric EQ card: the reset button keeps its icon */
   @container (max-width: 440px) {
     .ch-page .card-eq .btn-reset > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .ch-page .card-eq .btn-reset { width: 26px; padding: 0; }
@@ -1409,6 +1428,11 @@ button.choice-item:hover { border-color: var(--accent); }
   .gv-curve { display: none; }
   .gv-actions .btn > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .gv-actions .btn { width: 28px; padding: 0; }
+  /* the link icon of a channel keeps clear of its mute: thinner sides, a smaller icon closer to the id */
+  .gv-ch { padding-left: 7px; padding-right: 7px; }
+  .gv-ch-id { gap: 2px; }
+  .gv-ch-id .icon { width: 10px; height: 10px; stroke-width: 2.5; }
+  .gv-ch-head .tg { width: 26px; }
   /* automatic gain: the speed choices beside their label where they fit, else under it, every choice a little
      tighter */
   .lv-adv .field-inline { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; }

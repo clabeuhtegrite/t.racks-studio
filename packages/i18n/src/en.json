@@ -1043,6 +1043,7 @@
  "Les DSP « émulés » font tourner le vrai firmware Thomann sur ce serveur : ils répondent comme un boîtier, mais sans son (vumètres au repos). Les DSP de démo sont simulés, avec des vumètres animés.": "The \"emulated\" DSPs run the real Thomann firmware on this server: they answer like a unit, but without sound (meters at rest). The demo DSPs are simulated, with moving meters.",
  "Ces appareils sont partagés avec les autres visiteurs et tout revient de lui-même à l’état de départ. Pour piloter vos propres DSP, installez t.racks Studio sur un ordinateur ou un Raspberry Pi de votre réseau.": "These devices are shared with the other visitors, and everything goes back to its starting state by itself. To control your own DSPs, install t.racks Studio on a computer or a Raspberry Pi of your network.",
  "Télécommande": "Remote",
+ "Télé\u00adcommande": "Remote",
  "Mode proxy": "Proxy mode",
  "preset {0} rappelé": "preset {0} recalled",
  "{0} réglage changé": "{0} setting changed",
